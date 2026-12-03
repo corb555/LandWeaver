@@ -666,7 +666,7 @@ class RenderTab(ConfigWorkspaceTab):
         self.progress_bar.setMinimumWidth(220)
         self.remaining_time = QLabel()
 
-        # Preview controls.
+        # Preview controls
         self.btn_preview = QPushButton("Preview")
 
         self.size_combo = QComboBox()
