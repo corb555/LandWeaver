@@ -1,0 +1,6 @@
+"""Shared LandWeaver preview size policy for Build and Render."""
+
+MEDIUM_PREVIEW_SIZE = 0.20
+PREVIEW_SIZE_OPTIONS = (("Small", 0.10), ("Med", MEDIUM_PREVIEW_SIZE), ("Large", 0.30))
+DEFAULT_PREVIEW_SIZE = MEDIUM_PREVIEW_SIZE
+BUILD_PREVIEW_SIZE = MEDIUM_PREVIEW_SIZE
