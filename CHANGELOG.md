@@ -1,0 +1,5 @@
+- 1.5 [FEATURE] Added phase 2.2 feature set
+- 1.4 [FEATURE] Added phase 2.1 feature set
+- 1.3 [FEATURE] Added phase 2.0 feature set
+- 1.2 [FEATURE] Added phase 1 feature set
+- 1.1 [FEATURE] Implemented Settings Tab

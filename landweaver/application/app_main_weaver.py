@@ -10,10 +10,9 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Final
 
-from geo_framework.documentation_provider import DocumentationProvider
 from geo_framework.icons import get_icon
 from geo_framework.workspace_banner import WorkspaceBanner
-from landweaver.helper.landweaver_help_mapper import map_help_context
+from landweaver.helper.landweaver_help_mapper import create_documentation_provider, map_help_context
 from PySide6.QtCore import QSignalBlocker
 from PySide6.QtWidgets import QFileDialog, QWidget
 
@@ -127,6 +126,13 @@ class MainWindow(GeoMainWindow):
         self.build_tab: QWidget | None = None
         self.theme_tab: QWidget | None = None
 
+        # Register project-wide history and any explicitly selected configurations
+        # outside that directory. GeoFramework owns shutdown and retention policy.
+        self.register_history_directory(self.config_dir)
+        for config_path in (self._render_config_path, self.pipeline_path):
+            if config_path is not None:
+                self.register_history_directory(config_path.parent)
+
         self._initialize_workspaces()
         self._initialize_target_profiles()
         self._connect_application_signals()
@@ -236,6 +242,8 @@ class MainWindow(GeoMainWindow):
         else:
             tab = ThemeTab(self.render_config_mgr, parent=self)
             editor = tab.yaml_editor
+            if editor.file_path is not None:
+                self.register_history_directory(Path(editor.file_path).parent)
             if hasattr(editor, "is_in_recovery") and (editor.is_in_recovery or editor.error_count):
                 self.console_service.error(
                     "Theme", "Theme reclassification configuration invalid",
@@ -264,8 +272,7 @@ class MainWindow(GeoMainWindow):
                     self.pipeline_path,
                     console_service=self.console_service,
                     status_service=self.status_service,
-                    documentation_provider = DocumentationProvider.from_packages({"LandWeaverServer": "landweaverserver","GeoVectorTools": "GeoVectorTools",
-"GeoRasterTools": "GeoRasterTools"}),
+                    documentation_provider=create_documentation_provider(),
                     documentation_key_mapper=map_help_context
                 )
             except MemoryError as exc:

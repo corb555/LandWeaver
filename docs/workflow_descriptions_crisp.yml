@@ -1,0 +1,555 @@
+
+WORKFLOW:
+  SetupDirs:
+    DESCRIPTION: Creates the build, cache, output, and temporary directories required by the workflow.
+    REQUIRES: []
+    OUTPUT: "{BUILD_DIR}/.dirs_setup"
+    RULE:
+      NAME: setup_directories
+      COMMAND: mkdir -p {BUILD_DIR} {TEMP_DIR} {CACHE_DIR} {OUT_DIR} && touch {OUTPUT}
+      NO_INPUTS: true
+    INPUTS: []
+
+  CreateDEM:
+    DESCRIPTION: >
+      Creates the canonical AOI DEM that defines the profile CRS, extent, resolution, and pixel
+      grid for all downstream rasters.
+    REQUIRES:
+      - SetupDirs
+    OUTPUT: "{DEM_FILE}"
+    RULE:
+      NAME: create_dem
+      COMMAND: gdal-helper create_dem {INPUTS} {OUTPUT} {PARAMETERS} -overwrite
+      UNQUOTED_PARAMS:
+        - te
+        - tr
+    INPUTS:
+      - "{INPUT_FILES}"
+      
+  ExtractOSMTransport:
+    DESCRIPTION: Extracts major OpenStreetMap highways and rail lines used to build the transportation mask.
+    REQUIRES: [] 
+    OUTPUT: "{CACHE_DIR}/{SEGMENT}_transport.gpkg"
+    RULE:
+      NAME: extract_transportation
+      COMMAND: >
+        "{SCRIPTS_DIR}/extract_transportation.sh" "{INPUTS[0]}" "{OUTPUT}"
+    INPUTS:
+      - "{SOURCE_DIRECTORY}/{SEGMENT}.osm.pbf"    
+
+  CreateTransportMask:
+    DESCRIPTION: >
+      Creates a DEM-aligned binary mask of major highways and rail lines, buffered by feature
+      class.
+    REQUIRES:
+      - ExtractOSMTransport
+      - CreateDEM
+    OUTPUT: "{TEMP_DIR}/{profile_name}_transport_mask.tif"
+    RULE:
+      NAME: buffered_vector_mask
+      COMMAND: >
+        gdal-helper buffered_vector_mask
+        "{INPUTS[0]}" "{INPUTS[1]}" "{OUTPUT}"
+        --layer transportation
+        --buffer-rule highway motorway 70
+        --buffer-rule highway motorway_link 50
+        --buffer-rule highway trunk 50
+        --buffer-rule highway trunk_link 40
+        --buffer-rule railway rail 30
+    INPUTS:
+      - "{REQUIRES[0]}"
+      - "{REQUIRES[1]}"
+
+  CleanDEM:
+    DESCRIPTION: >
+      Inpaints transportation-affected DEM pixels from surrounding terrain so roads and rail lines
+      do not distort slope, hillshade, or other terrain derivatives.
+    REQUIRES:
+      - CreateDEM
+      - CreateTransportMask
+    OUTPUT: "{TEMP_DIR}/{profile_name}_DEM_clean.tif"
+    RULE:
+      NAME: clean_dem
+      COMMAND: >
+        gdal-helper inpaint_raster
+        "{INPUTS[0]}" "{INPUTS[1]}" "{OUTPUT}"
+        {PARAMETERS}
+      DASH: "--"
+    INPUTS:
+      - "{REQUIRES[0]}"
+      - "{REQUIRES[1]}"
+
+  CreateVignetteAlpha:
+    DESCRIPTION: >
+      Creates an edge-fade alpha raster for blending the finished AOI smoothly into surrounding
+      map imagery.
+    REQUIRES:
+      - CreateDEM
+    OUTPUT: "{TEMP_DIR}/{profile_name}_alpha_vignette.tif"
+    RULE:
+      NAME: create_vignette_alpha
+      COMMAND: gdal-helper create_output_alpha {INPUTS[0]} {OUTPUT} {PARAMETERS}
+      DASH: --
+    INPUTS:
+      - "{REQUIRES[0]}"
+
+  WarpLith:
+    DESCRIPTION: Clips and reprojects the World Ecological Land Units raster to the working US West extent.
+    REQUIRES: []
+    OUTPUT: "{CACHE_DIR}/world_eco_sw.tif"
+    RULE:
+      NAME: warp_lith
+      COMMAND: >
+        gdalwarp -r near "{INPUTS[0]}" "{OUTPUT}" {PARAMETERS} 
+        -srcnodata 0 -dstnodata 0  -overwrite -multi --config GDAL_CACHEMAX 30% 
+      UNQUOTED_PARAMS:
+        - te
+        - tr
+    INPUTS:
+      - "{SOURCE_DIRECTORY}/World_Ecological_2015/World_Ecological_2015.tif"
+
+  LookupLithologyValues:
+    DESCRIPTION: >
+      Converts World Ecological Land Unit codes to lithology values using the source attribute
+      table.
+    REQUIRES:
+      - WarpLith
+    OUTPUT: "{CACHE_DIR}/world_eco_lith_sw.tif"
+    POSITIONAL_FILENAMES:
+      - "{INPUTS[0]}"
+    INPUTS:
+      - "{REQUIRES[0]}"
+      - "{SOURCE_DIRECTORY}/World_Ecological_2015/World_Ecological_2015.tif.vat.dbf"
+    RULE:
+      NAME: lookup_raster
+      COMMAND: >
+          gdal-helper lookup_raster
+          --key-field Value
+          --value-field Lit_Val
+          --table {INPUTS[1]}
+          {POSITIONAL_FILENAMES} {OUTPUT} {PARAMETERS}
+      DASH: --
+
+  ReclassifyLith:
+    DESCRIPTION: >
+      Reclassifies source lithology values into the simplified lithology classes used by
+      LandWeaver.
+    REQUIRES:
+      - LookupLithologyValues
+    OUTPUT: "{CACHE_DIR}/world_eco_siliciclastic_sw.tif"
+    RULE:
+      NAME: reclassify_lith
+      COMMAND: >
+        gdal-helper reclassify "{INPUTS[0]}" "{OUTPUT}" {PARAMETERS} --config
+        "{INPUTS[1]}"
+    INPUTS:
+      - "{REQUIRES[0]}"
+      - "{CONFIG_DIR}/world_eco_lith_reclassify.yml"
+
+  HazeLith:
+    DESCRIPTION: >
+      Applies broad Gaussian smoothing to the lithology raster to create gradual regional
+      transitions.
+    REQUIRES:
+      - ReclassifyLith
+    OUTPUT: "{CACHE_DIR}/haze_lith.tif"
+    POSITIONAL_FILENAMES:
+      - "{INPUTS[0]}"
+    INPUTS:
+      - "{REQUIRES[0]}"
+    RULE:
+      NAME: haze_lith
+      COMMAND: gdal-helper haze --sigma 8.0 {POSITIONAL_FILENAMES} {OUTPUT} {PARAMETERS}
+      DASH: --
+
+  VignetteLith:
+    DESCRIPTION: Fades the lithology raster near its edges so it blends smoothly with adjacent map areas.
+    REQUIRES:
+      - HazeLith
+    OUTPUT: "{CACHE_DIR}/lith_vignette.tif"
+    RULE:
+      NAME: lith_vignette
+      COMMAND: gdal-helper vignette {INPUTS[0]} {OUTPUT} {PARAMETERS}
+      DASH: --
+    INPUTS:
+      - "{REQUIRES[0]}"
+
+  AlignLith:
+    DESCRIPTION: >
+      Resamples the lithology raster to exactly match the profile DEM CRS, extent, resolution, and
+      pixel grid.
+    REQUIRES:
+      - VignetteLith
+      - CreateDEM
+    OUTPUT: "{BUILD_DIR}/{profile_name}_lith.tif"
+    INPUTS:
+      - "{REQUIRES[0]}"
+      - "{DEM_FILE}"
+    RULE:
+      NAME: align_byte_raster
+      COMMAND: gdal-helper align_raster {INPUTS[0]} {INPUTS[1]} {OUTPUT} {PARAMETERS}
+      DASH: --
+
+  WarpForestMask:
+    DESCRIPTION: >
+      Clips and reprojects LANDFIRE canopy-cover data to the working US West extent in byte
+      format.
+    REQUIRES: []
+    OUTPUT: "{CACHE_DIR}/forest_warp.tif"
+    RULE:
+      NAME: warp_forest
+      COMMAND: >
+        gdalwarp  "{INPUTS[0]}" "{OUTPUT}" {PARAMETERS} \
+          -dstnodata 255  -ot Byte -r near -overwrite -multi --config GDAL_CACHEMAX 30% 
+      UNQUOTED_PARAMS:
+        - te
+        - tr
+    INPUTS:
+      - "{SOURCE_DIRECTORY}/LF2024_CC_CONUS.tif"
+
+  AlignForestMask:
+    DESCRIPTION: >
+      Resamples canopy-cover data to exactly match the profile DEM CRS, extent, resolution, and
+      pixel grid.
+    REQUIRES:
+      - WarpForestMask
+      - CreateDEM
+    OUTPUT: "{BUILD_DIR}/{profile_name}_forest.tif"
+    POSITIONAL_FILENAMES:
+      - "{INPUTS[0]}"
+      - "{INPUTS[1]}"
+    INPUTS:
+      - "{REQUIRES[0]}"
+      - "{DEM_FILE}"
+    RULE:
+      NAME: align_byte_raster
+      COMMAND: gdal-helper align_raster {POSITIONAL_FILENAMES} {OUTPUT} {PARAMETERS}
+      DASH: --
+
+  AlignPrecipMask:
+    DESCRIPTION: >
+      Resamples precipitation data to exactly match the profile DEM CRS, extent, resolution, and
+      pixel grid.
+    REQUIRES:
+      - CreateDEM
+    OUTPUT: "{BUILD_DIR}/{profile_name}_precip.tif"
+    POSITIONAL_FILENAMES:
+      - "{INPUTS[0]}"
+      - "{INPUTS[1]}"
+    INPUTS:
+      - "{SOURCE_DIRECTORY}/{PROJECT_NAME}_raw_precip.tif"
+      - "{DEM_FILE}"
+    RULE:
+      NAME: align_float_raster
+      COMMAND: gdal-helper align_raster {POSITIONAL_FILENAMES} {OUTPUT} {PARAMETERS}
+      DASH: --
+
+  SlopeMask:
+    DESCRIPTION: >
+      Calculates terrain slope in degrees from the cleaned DEM and stores it as a DEM-aligned byte
+      raster.
+    REQUIRES:
+      - CleanDEM
+    OUTPUT: "{BUILD_DIR}/{profile_name}_slope.tif"
+    RULE:
+      NAME: generate_slope
+      COMMAND: |
+        gdaldem slope -alg Horn "{INPUTS[0]}" "{TEMP_DIR}/slope.tif" && \
+        gdal_translate "{TEMP_DIR}/slope.tif" "{OUTPUT}" -ot Byte -scale 0 90 0 90 \
+          -co COMPRESS=DEFLATE -co TILED=YES 
+    INPUTS:
+      - "{REQUIRES[0]}"
+
+  FlatsMask:
+    DESCRIPTION: >
+      Converts slope into a 0–255 mask that identifies flat terrain for selective hillshade
+      blending.
+    REQUIRES:
+      - SlopeMask
+    OUTPUT: "{TEMP_DIR}/{profile_name}_flats_mask.tif"
+    RULE:
+      NAME: scale_flats_mask
+      COMMAND: gdal_translate -ot Byte -exponent 1 {PARAMETERS} {INPUTS[0]} {OUTPUT}
+      UNQUOTED_PARAMS:
+        - scale
+    INPUTS:
+      - "{REQUIRES[0]}"
+
+  WarpEVTClasses:
+    DESCRIPTION: Clips and reprojects LANDFIRE Existing Vegetation Type data to the working US West extent.
+    REQUIRES: []
+    OUTPUT: "{CACHE_DIR}/EVT_warp.tif"
+    RULE:
+      NAME: warp_evt
+      COMMAND: >
+        gdalwarp -r near "{INPUTS[0]}" "{OUTPUT}" {PARAMETERS} \
+          -srcnodata -9999 -dstnodata -9999  -overwrite -multi --config GDAL_CACHEMAX 30% 
+      UNQUOTED_PARAMS:
+        - te
+        - tr
+    INPUTS:
+      - "{SOURCE_DIRECTORY}/LF2024_EVT_CONUS.tif"
+
+  ReclassifyEVTClasses:
+    DESCRIPTION: >
+      Reclassifies LANDFIRE EVT values into LandWeaver thematic classes such as volcanic terrain
+      and glaciers.
+    REQUIRES:
+      - WarpEVTClasses
+    OUTPUT: "{CACHE_DIR}/EVT_themed.tif"
+    RULE:
+      NAME: reclassify_evt
+      COMMAND: >
+        gdal-helper reclassify "{INPUTS[0]}" "{OUTPUT}" {PARAMETERS} --config
+        "{INPUTS[1]}"
+      UNQUOTED_PARAMS:
+        - te
+        - tr
+    INPUTS:
+      - "{REQUIRES[0]}"
+      - "{CONFIG_DIR}/landfire_evt_reclassify.yml"
+      
+  RasterizeManualEVTPatch:
+    DESCRIPTION: Rasterizes manually curated EVT correction polygons onto the themed EVT grid.
+    REQUIRES:
+      - ReclassifyEVTClasses
+    OUTPUT: "{CACHE_DIR}/EVT_patch.tif"
+    RULE:
+      NAME: rasterize_manual_evt_patch
+      COMMAND: >
+        gdal-helper aligned_rasterize "{INPUTS[0]}" "{INPUTS[1]}" "{OUTPUT}" {PARAMETERS} 
+      DASH: "--"
+    INPUTS:
+      - "{SOURCE_DIRECTORY}/EVT_manual_patch.gpkg"
+      - "{REQUIRES[0]}"    
+      
+  PatchEVTClasses:
+    DESCRIPTION: Applies manually curated class overrides to the themed US West EVT raster.
+    REQUIRES:
+      - ReclassifyEVTClasses
+      - RasterizeManualEVTPatch
+    OUTPUT: "{CACHE_DIR}/EVT_patched.tif"  
+    RULE:
+      NAME: patch_evt
+      COMMAND: >
+        gdal-helper overlay_layers "{INPUTS[0]}" "{INPUTS[1]}" "{OUTPUT}" {PARAMETERS}
+    INPUTS:
+      - "{REQUIRES[0]}"
+      - "{REQUIRES[1]}"    
+
+  AlignEVTClasses:
+    DESCRIPTION: >
+      Resamples the patched EVT raster to exactly match the profile DEM CRS, extent, resolution,
+      and pixel grid.
+    REQUIRES:
+      - PatchEVTClasses
+      - CreateDEM
+    OUTPUT: "{TEMP_DIR}/{profile_name}_EVT_align.tif"
+    POSITIONAL_FILENAMES:
+      - "{INPUTS[0]}"
+      - "{INPUTS[1]}"
+    INPUTS:
+      - "{REQUIRES[0]}"
+      - "{DEM_FILE}"
+    RULE:
+      NAME: align_byte_raster
+      COMMAND: gdal-helper align_raster {POSITIONAL_FILENAMES} {OUTPUT} {PARAMETERS}
+        -r near
+      DASH: --
+
+  SmoothEVTClasses:
+    DESCRIPTION: Smooths small-scale categorical noise and jagged boundaries in the themed EVT raster.
+    REQUIRES:
+      - AlignEVTClasses
+    OUTPUT: "{BUILD_DIR}/{profile_name}_EVT_themed.tif"
+    RULE:
+      NAME: smooth_evt
+      COMMAND: >
+        gdal-helper smooth_categories "{INPUTS[0]}" "{OUTPUT}" {PARAMETERS}
+        --config "{INPUTS[1]}"
+    INPUTS:
+      - "{REQUIRES[0]}"
+      - "{CONFIG_DIR}/landfire_evt_reclassify.yml"
+
+  MountainHillshade:
+    DESCRIPTION: >
+      Generates a hillshade tuned to emphasize broad mountain form, ridges, and major terrain
+      structure.
+    REQUIRES:
+      - CleanDEM
+    OUTPUT: "{BUILD_DIR}/{profile_name}_mountain_hillshade.tif"
+    RULE:
+      NAME: create_hillshade
+      COMMAND: gdaldem hillshade {INPUTS[0]} {OUTPUT} {PARAMETERS}
+    INPUTS:
+      - "{REQUIRES[0]}"
+
+  FlatsHillshade:
+    DESCRIPTION: >
+      Generates a high-gain hillshade tuned to reveal subtle relief such as drainages and erosion
+      in flat terrain.
+    REQUIRES:
+      - CleanDEM
+    OUTPUT: "{BUILD_DIR}/{profile_name}_flats_hillshade.tif"
+    RULE:
+      NAME: create_flats_hillshade
+      COMMAND: gdaldem hillshade {INPUTS[0]} {OUTPUT} {PARAMETERS}
+    INPUTS:
+      - "{REQUIRES[0]}"
+
+  DynamicHillshade:
+    DESCRIPTION: >
+      Blends mountain and flat-terrain hillshades with the flats mask, preserving subtle low-
+      relief detail without over-sharpening mountains.
+    REQUIRES:
+      - MountainHillshade
+      - FlatsHillshade
+      - FlatsMask
+    OUTPUT: "{BUILD_DIR}/{profile_name}_hillshade.tif"
+    RULE:
+      NAME: masked_blend
+      COMMAND: gdal-helper masked_blend {POSITIONAL_FILENAMES} {OUTPUT} {PARAMETERS}
+      DASH: --
+    INPUTS:
+      - "{REQUIRES[0]}"
+      - "{REQUIRES[1]}"
+      - "{REQUIRES[2]}"
+    POSITIONAL_FILENAMES:
+      - "{INPUTS[0]}"
+      - "{INPUTS[1]}"
+      - "{INPUTS[2]}"
+
+  BroadHillshade:
+    DESCRIPTION: Generates a broad-scale hillshade that emphasizes large terrain forms and regional relief.
+    REQUIRES:
+      - CleanDEM
+    OUTPUT: "{BUILD_DIR}/{profile_name}_hillshade_broad.tif"
+    RULE:
+      NAME: create_broad_hillshade
+      COMMAND: gdal-helper broad_hillshade {INPUTS[0]} {OUTPUT} {PARAMETERS}
+    INPUTS:
+      - "{REQUIRES[0]}"
+
+  ValidateDrivers:
+    DESCRIPTION: >
+      Checks required LandWeaver driver rasters for valid output and minimum size before final
+      rendering.
+    REQUIRES:
+      - CreateDEM
+      - AlignLith
+      - AlignPrecipMask
+      - AlignForestMask
+      - AlignEVTClasses
+      - DynamicHillshade
+    OUTPUT: "{BUILD_DIR}/{profile_name}_DRIVER.valid"
+    RULE:
+      NAME: validate_raster
+      COMMAND: gdal-helper validate_raster {INPUTS[0]} --min-bytes 50000 --min-pixels
+        100000 && touch {OUTPUT}
+    INPUTS:
+      - "{REQUIRES[0]}"
+
+  LandWeaver:
+    DESCRIPTION: >
+      Renders the naturalistic terrain-color raster from elevation, terrain, vegetation, climate,
+      lithology, and thematic driver rasters.
+    REQUIRES:
+      - CreateDEM
+      - AlignLith
+      - AlignPrecipMask
+      - AlignForestMask
+      - SmoothEVTClasses
+      - DynamicHillshade
+      - BroadHillshade
+    OUTPUT: "{BUILD_DIR}/{profile_name}_biome.tif"
+    INPUTS:
+      - "{CONFIG_DIR}/render.yml"
+      - "{CONFIG_DIR}/EVT_theme.qml"
+      - "{CONFIG_DIR}/humid_base_color_ramp.txt"
+      - "{CONFIG_DIR}/arid_base_color_ramp.txt"
+      - "{CONFIG_DIR}/humid_vegetation_color_ramp.txt"
+      - "{CONFIG_DIR}/arid_vegetation_color_ramp.txt"
+    RULE:
+      NAME: land_weaver
+      COMMAND: land-weaver-cli --render {INPUTS[0]} --region {profile_name} --output-suffix "_biome"  --progress  --output {OUTPUT}
+      NO_INPUTS: true
+      DASH: --
+      
+  StackVignette:
+    DESCRIPTION: >
+      Adds the edge-vignette alpha band to the rendered raster so the AOI blends smoothly into
+      surrounding map imagery.
+    REQUIRES:
+      - LandWeaver
+      - CreateVignetteAlpha
+    OUTPUT: "{OUT_DIR}/{profile_name}_relief.tif"
+    RULE:
+      NAME: vignette_combine
+      COMMAND: >
+        gdal raster stack
+        {INPUTS[0]} {INPUTS[1]} {OUTPUT} {PARAMETERS}
+        --co COMPRESS=DEFLATE
+        --co TILED=YES
+        --overwrite
+    INPUTS:
+      - "{REQUIRES[0]}"
+      - "{REQUIRES[1]}"
+
+  CreateMBTiles:
+    DESCRIPTION: >
+      Converts the final GeoTIFF to an MBTiles raster pyramid with WebP compression for web
+      distribution.
+    REQUIRES:
+      - StackVignette
+    OUTPUT: "{OUT_DIR}/{profile_name}_relief.mbtiles"
+    RULE:
+      NAME: create_mbtiles
+      COMMAND: gdal-helper create_mbtiles {INPUTS[0]} {OUTPUT} {PARAMETERS}
+      DASH: --
+    INPUTS:
+      - "{REQUIRES[0]}"
+
+  CreatePMTiles:
+    DESCRIPTION: >
+      Converts the MBTiles raster pyramid into a single PMTiles archive for cloud-native map
+      delivery.
+    REQUIRES:
+      - CreateMBTiles
+    OUTPUT: "{OUT_DIR}/{profile_name}_relief.pmtiles"
+    RULE:
+      NAME: create_pmtiles
+      COMMAND: gdal-helper create_pmtiles {INPUTS[0]} {OUTPUT}
+    INPUTS:
+      - "{REQUIRES[0]}"
+  PublishTif:
+    DESCRIPTION: Publishes the final GeoTIFF to the configured tile-server or distribution directory.
+    REQUIRES:
+      - StackVignette
+    OUTPUT: "{BUILD_DIR}/.{profile_name}_tif_publish.marker"
+    RULE:
+      NAME: publish
+      COMMAND: gdal-helper publish {POSITIONAL_FILENAMES} --marker-file {OUTPUT}
+        {PARAMETERS}
+      DASH: --
+    POSITIONAL_FILENAMES:
+      - "{INPUTS[0]}"
+      - "{PUBLISH_DIR}"
+    INPUTS:
+      - "{REQUIRES[0]}"
+
+  PublishPMTiles:
+    DESCRIPTION: Publishes the final PMTiles archive to the configured tile-server or distribution directory.
+    REQUIRES:
+      - CreatePMTiles
+    OUTPUT: "{BUILD_DIR}/{profile_name}_pmtiles_publish.marker"
+    RULE:
+      NAME: publish
+      COMMAND: gdal-helper publish {POSITIONAL_FILENAMES} --marker-file {OUTPUT}
+        {PARAMETERS}
+      DASH: --
+    POSITIONAL_FILENAMES:
+      - "{INPUTS[0]}"
+      - "{PUBLISH_DIR}"
+    INPUTS:
+      - "{REQUIRES[0]}"
+      

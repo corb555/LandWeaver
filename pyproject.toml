@@ -1,0 +1,99 @@
+[build-system]
+# Setuptools >= 61.0 is required for PEP 621 [project] table support
+requires = ["setuptools>=61.0", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "LandWeaver"
+version = "1.5"
+description = "LandWeaver produces highly refined naturalistic map backgrounds from Digital Elevation Models (DEMs) and other raster inputs."
+authors = [{ name = "corb" }]
+readme = { file = "README.md", content-type = "text/markdown" }
+requires-python = ">=3.10"
+license = { text = "MIT" }
+
+dependencies = [
+    "numpy>=2.0.0",
+    "rasterio>=1.4.0",
+    "PySide6>=6.8.0",
+    "PyYAML>=6.0.0",
+    "scipy>=1.14.0",
+]
+
+keywords = ["GDAL", "GIS", "DEM", "Elevation", "workflow", "map-making"]
+classifiers = [
+    "Development Status :: 4 - Beta",
+    "Environment :: X11 Applications :: Qt",
+    "Intended Audience :: Science/Research",
+    "Topic :: Scientific/Engineering :: GIS",
+    "License :: OSI Approved :: MIT License",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.10",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+]
+
+[project.scripts]
+landweaver = "landweaver.application.main_window:main"
+LandWeaver = "landweaver.application.main_window:main"
+land-weaver-cli = "landweaver.application.land_weaver_cli:main"
+
+[project.urls]
+Homepage = "https://github.com/corb555/LandWeaver"
+Repository = "https://github.com/corb555/LandWeaver"
+"Bug Tracker" = "https://github.com/corb555/LandWeaver/issues"
+
+[tool.setuptools.packages.find]
+where = ["."]
+include = ["landweaver*"]
+
+[tool.setuptools.package-data]
+landweaver = [
+    "resources/images/*",
+    "resources/icons/*",
+    "resources/help.json",
+]
+
+
+[tool.griffe2md]
+# Docstring rendering
+docstring_style = "google"
+docstring_section_style = "table"
+
+# API signatures and identity
+show_signature = true
+show_signature_annotations = true
+show_object_full_path = true
+show_bases = true
+annotations_path = "brief"
+merge_init_into_class = true
+
+# Member selection
+show_submodules = true
+show_if_no_docstring = false
+inherited_members = false
+filters = [
+    "!^_",
+    "!^[A-Z][A-Z0-9_]+$",
+]
+
+# Organization
+members_order = "alphabetical"
+group_by_category = true
+summary = true
+heading_level = 2
+
+# Static analysis
+allow_inspection = false
+force_inspection = false
+load_external_modules = false
+
+[tool.publish.jobs]
+Build-Help = "geoframework-build-catalog"
+Build-DevDocs = "griffe2md landweaver -o docs/API.md"
+
+[tool.geoframework_build_catalog]
+source-roots = ["landweaver"]
+output = "landweaver/resources/help.json"
+

@@ -1,0 +1,47 @@
+23:26:47	INFO	Build	  TIMING SUMMARY
+23:26:47	INFO	Build	    Evt-Warp                        43.0%   14:49.48
+23:26:47	INFO	Build	    Veg-CanopyWarp                  33.1%   11:23.88
+23:26:47	INFO	Build	    Evt-Reclassify                  21.9%   7:32.52
+23:26:47	INFO	Build	    Hydro-RiversExtract             14.1%   4:52.39
+23:26:47	INFO	Build	    Evt-PatchApply                   9.4%   3:14.55
+23:26:47	INFO	Build	    Hydro-OsmAlign                   7.6%   2:36.94
+23:26:47	INFO	Build	    Dem-TransportExtract             7.0%   2:24.60
+23:26:47	INFO	Build	    Render-LandWeaver                6.7%   2:19.26
+23:26:47	INFO	Build	    Export-MBtiles                   6.1%   2:05.63
+23:26:47	INFO	Build	    Dem-Canonical                    4.6%   1:35.67
+23:26:47	INFO	Build	    Hydro-RiversWeight               4.1%   1:24.38
+23:26:47	INFO	Build	    Export-VignetteAlpha             3.4%   1:10.04
+23:26:47	INFO	Build	    Dem-SnowElevation                3.2%   1:07.01
+23:26:47	INFO	Build	    Env-LithWarp                     3.1%   1:03.55
+23:26:47	INFO	Build	    Export-StackRelief               2.1%   43.54s
+23:26:47	INFO	Build	    Evt-Smooth                       1.9%   39.52s
+23:26:47	INFO	Build	    Env-PrecipAlign                  1.9%   39.01s
+23:26:47	INFO	Build	    Dem-Clean                        1.6%   32.31s
+23:26:47	INFO	Build	    Veg-CanopyAlign                  1.4%   29.57s
+23:26:47	INFO	Build	    Dem-Slope                        1.3%   25.93s
+23:26:47	INFO	Build	    Rayshade-ReduceDEM               1.2%   24.50s
+23:26:47	INFO	Build	    Relief-HillshadeFlats            1.1%   22.64s
+23:26:47	INFO	Build	    Evt-PatchRaster                  1.1%   22.34s
+23:26:47	INFO	Build	    Relief-HillshadeMountain         1.0%   21.22s
+23:26:47	INFO	Build	    Env-LithLookup                   1.0%   20.47s
+23:26:47	INFO	Build	    Relief-HillshadeDynamic          0.6%   13.12s
+23:26:47	INFO	Build	    Rayshade-Align                   0.6%   12.56s
+23:26:47	INFO	Build	    Dem-TransportMask                0.6%   12.36s
+23:26:47	INFO	Build	    Rayshade-BlendShadows            0.5%   9.80s
+23:26:47	INFO	Build	    Env-LithVignette                 0.4%   8.08s
+23:26:47	INFO	Build	    Evt-Align                        0.4%   7.76s
+23:26:47	INFO	Build	    Hydro-DepthRaster                0.3%   7.16s
+23:26:47	INFO	Build	    Env-LithReclassify               0.3%   6.07s
+23:26:47	INFO	Build	    Evt-BurnRivers                   0.3%   5.40s
+23:26:47	INFO	Build	    Env-LithAlign                    0.2%   4.82s
+23:26:47	INFO	Build	    Hydro-ShoreSlopeCsv              0.2%   4.75s
+23:26:47	INFO	Build	    Hydro-RiversClip                 0.2%   4.29s
+23:26:47	INFO	Build	    Dem-FlatsMask                    0.2%   4.20s
+23:26:47	INFO	Build	    Hydro-WaterOsmExtract            0.2%   3.82s
+23:26:47	INFO	Build	    Evt-WaterReplace                 0.2%   3.64s
+23:26:47	INFO	Build	    Hydro-RiversRasterize            0.2%   3.35s
+23:26:47	INFO	Build	    Env-LithHaze                     0.2%   3.24s
+23:26:47	INFO	Build	    Rayshade-Ambient                 0.2%   3.14s
+23:26:47	INFO	Build	    Rayshade-Cast                    0.2%   3.11s
+23:26:47	INFO	Build	    ------------------------------------------------
+23:26:47	INFO	Build	    Wall time: 34:26.97   Parallelism: 1.9x

@@ -24,7 +24,8 @@ from geo_framework.yaml_util.command_help_mapper import (
 LANDWEAVER_SERVER = "LandWeaverServer"
 GEO_VECTOR_TOOLS = "GeoVectorTools"
 GEO_RASTER_TOOLS = "GeoRasterTools"
-EXTERNAL_COMMANDS = "LandWeaver"
+LANDWEAVER = "LandWeaver"
+EXTERNAL_COMMANDS = LANDWEAVER
 LITEBUILD_SECTIONS = frozenset({"PARAMETERS", "WORKFLOW"})
 
 
@@ -34,7 +35,7 @@ SURFACE_OVERVIEW = "surface_library"
 NOISE_OVERVIEW = "noise_engine.NoiseEngine"
 THEME_OVERVIEW = "theme_engine.ThemeEngine"
 FILE_OVERVIEW = "file_resolver.FileResolver"
-RASTER_SOURCE_OVERVIEW = "raster_source_resolver.RasterSourceResolver"
+RASTER_SOURCE_OVERVIEW = "source_resolver.SourceResolver"
 
 _FACTOR_OPERATIONS: Mapping[str, str] = MappingProxyType({
     name: f"{FACTOR_OVERVIEW}.{name}"
@@ -42,61 +43,77 @@ _FACTOR_OPERATIONS: Mapping[str, str] = MappingProxyType({
         "mapped_signal", "raw_source", "theme_composite", "categorical_mask",
         "constrained_signal", "protected_shaping", "noise_overlay",
         "specular_highlights", "proximity_power", "edge_fade",
-        "terrain_shading", "effective_snow_elevation", "snow_mask",
+        "terrain_shading", "effective_snow_elevation", "snow_mask", "density", "cliff_mask",
     )
 })
 
 _PIPELINE_OPERATIONS: Mapping[str, str] = MappingProxyType({
-    name: f"{COMPOSITING_OVERVIEW}.{method}"
-    for name, method in {
-        "blend_surfaces": "blend_surfaces", "create_buffer": "create_buffer",
-        "output_buffer": "output_buffer", "blend_overlay": "blend_overlay_op",
-        "blend_buffers": "blend_buffers", "alpha_over": "alpha_over_op",
-        "multiply": "multiply_op", "gradient_fill": "gradient_fill",
-        "adjust_tone": "adjust_tone", "specular_highlights": "specular_highlights",
-    }.items()
+    name: f"{COMPOSITING_OVERVIEW}.{name}"
+    for name in (
+        "blend_surfaces", "create_buffer", "output_buffer", "blend_overlay",
+        "blend_buffers", "alpha_over", "multiply", "gradient_fill",
+        "adjust_tone", "specular_highlights",
+    )
 })
 
 _SURFACE_OPERATIONS: Mapping[str, str] = MappingProxyType({
-    "theme": "surface_library.theme_operator",
-    "ramp": "surface_library.ramp_operator",
+    name: f"{SURFACE_OVERVIEW}.{name}" for name in ("theme", "ramp")
 })
 _MODIFIER_OPERATIONS: Mapping[str, str] = MappingProxyType({
-    "color_mottle": "surface_library.mottle_color",
+    "color_mottle": "surface_library.color_mottle",
 })
 
-_SECTION_HELP: Mapping[str, tuple[str, Mapping[str, str]]] = MappingProxyType({
-    "files": (FILE_OVERVIEW, MappingProxyType({})),
-    "sources": (RASTER_SOURCE_OVERVIEW, MappingProxyType({})),
-    "manifest": (RASTER_SOURCE_OVERVIEW, MappingProxyType({})),
-    "factors": (FACTOR_OVERVIEW, _FACTOR_OPERATIONS),
-    "pipeline": (COMPOSITING_OVERVIEW, _PIPELINE_OPERATIONS),
-    "surfaces": (SURFACE_OVERVIEW, _SURFACE_OPERATIONS),
-    "modifiers": (SURFACE_OVERVIEW, _MODIFIER_OPERATIONS),
-    "noise_profiles": (NOISE_OVERVIEW, MappingProxyType({})),
-    "theme_factors": (THEME_OVERVIEW, MappingProxyType({})),
-    "theme_composite": (THEME_OVERVIEW, MappingProxyType({})),
+_NO_OPERATIONS: Mapping[str, str] = MappingProxyType({})
+
+# Display order is overview, shared specification, then selected operation.
+# HelpResolver searches the same references in reverse for field tooltips.
+_SECTION_HELP: Mapping[str, tuple[tuple[str, ...], Mapping[str, str]]] = MappingProxyType({
+    "files": ((FILE_OVERVIEW,), _NO_OPERATIONS),
+    "sources": ((RASTER_SOURCE_OVERVIEW,), _NO_OPERATIONS),
+    "manifest": ((RASTER_SOURCE_OVERVIEW,), _NO_OPERATIONS),
+    "factors": ((FACTOR_OVERVIEW, "keys.FactorSpec"), _FACTOR_OPERATIONS),
+    "pipeline": ((COMPOSITING_OVERVIEW, "keys.BlendSpec"), _PIPELINE_OPERATIONS),
+    "surfaces": ((SURFACE_OVERVIEW, "keys.SurfaceSpec"), _SURFACE_OPERATIONS),
+    "modifiers": ((SURFACE_OVERVIEW, "keys.SurfaceModifierSpec"), _MODIFIER_OPERATIONS),
+    "noise_profiles": ((NOISE_OVERVIEW, "keys.NoiseSpec"), _NO_OPERATIONS),
+    "source_specs": (("keys.SourceRndrSpec",), _NO_OPERATIONS),
+    "theme_factors": ((THEME_OVERVIEW,), _NO_OPERATIONS),
+    "theme_composite": ((THEME_OVERVIEW,), _NO_OPERATIONS),
 })
 
 # External executables have no registered GeoFramework command metadata.
 _COMMAND_PATTERNS = (
     CommandHelpPattern(
         r"^gdal\s+raster\s+(?P<operation>[\w-]+)\b",
-        EXTERNAL_COMMANDS, "external_commands.gdal_raster_{operation}",
+        EXTERNAL_COMMANDS, "external_command_help.gdal_raster_{operation}",
     ),
     CommandHelpPattern(
         r"^gdaldem\s+(?P<operation>[\w-]+)\b",
-        EXTERNAL_COMMANDS, "external_commands.gdaldem_{operation}",
+        EXTERNAL_COMMANDS, "external_command_help.gdaldem_{operation}",
     ),
     CommandHelpPattern(
         r'^"?\{SCRIPTS_DIR\}/(?P<operation>[\w-]+)\.sh\b',
-        EXTERNAL_COMMANDS, "external_commands.{operation}",
+        EXTERNAL_COMMANDS, "external_command_help.{operation}",
     ),
     CommandHelpPattern(
         r"^(?P<operation>[\w-]+)\b",
-        EXTERNAL_COMMANDS, "external_commands.{operation}",
+        EXTERNAL_COMMANDS, "external_command_help.{operation}",
     ),
 )
+
+
+def create_documentation_provider() -> DocumentationProvider:
+    """Load the package catalogs used by both LandWeaver YAML editors.
+
+    Returns:
+        Provider for application, rendering, raster and vector documentation.
+    """
+    return DocumentationProvider.from_packages({
+        LANDWEAVER: "landweaver",
+        LANDWEAVER_SERVER: "landweaverserver",
+        GEO_VECTOR_TOOLS: "GeoVectorTools",
+        GEO_RASTER_TOOLS: "GeoRasterTools",
+    })
 
 
 @lru_cache(maxsize=2)
@@ -137,13 +154,14 @@ def map_help_context(
             selected item's unexpanded ``RULE.COMMAND`` string.
 
     Returns:
-        Ordered Help references. Missing or unrecognized commands return none.
+        Ordered Help references, from overview through common specification to
+        operation-specific help. Missing or unrecognized commands return none.
     """
     parts = _context_parts(context_key)
     if not parts:
         return ()
 
-    if parts[0] in LITEBUILD_SECTIONS:
+    if parts[0] in LITEBUILD_SECTIONS or parts[0] == "PROFILES":
         if len(parts) != 2 or not isinstance(meta, Mapping):
             return ()
         command = meta.get("command")
@@ -157,16 +175,27 @@ def map_help_context(
         match = resolve_command_help(command, _COMMAND_PATTERNS)
         return (HelpRef(match.package, match.key),) if match is not None else ()
 
+    if parts == ["blend_editor"]:
+        # The blend configuration controls both palette mixing and inspection.
+        # These are existing, explicitly identified application documentation topics.
+        return (
+            HelpRef(LANDWEAVER, "palette.palette_manager.BlendedPaletteManager"),
+            HelpRef(LANDWEAVER, "helper.inspect_point.inspect_sources"),
+        )
+
     entry = _SECTION_HELP.get(parts[0])
     if entry is None:
         return ()
 
-    overview, operations = entry
-    refs = [HelpRef(LANDWEAVER_SERVER, overview)]
-    if len(parts) == 3:
+    topics, operations = entry
+    refs = [HelpRef(LANDWEAVER_SERVER, topic) for topic in topics]
+    if len(parts) == 3 and operations:
         operation_key = operations.get(parts[2])
-        if operation_key:
-            refs.append(HelpRef(LANDWEAVER_SERVER, operation_key))
+        if operation_key is None:
+            # An overview alone would conceal the missing operation mapping.
+            # An empty result produces the editor's missing-mapping diagnostic.
+            return ()
+        refs.append(HelpRef(LANDWEAVER_SERVER, operation_key))
     return tuple(refs)
 
 
@@ -194,17 +223,10 @@ def map_parameter_help(
     refs = map_help_context(context_key, meta)
     if not parts or not refs:
         return None
-    if parts[0] in LITEBUILD_SECTIONS:
+    if parts[0] in LITEBUILD_SECTIONS or parts[0] == "PROFILES":
         operation_ref = refs[0]
     elif len(parts) == 3 and len(refs) > 1:
         operation_ref = refs[-1]
     else:
         return None
-    ref = operation_ref.configuration(parameter_name)
-    if operation_ref.package in {GEO_RASTER_TOOLS, GEO_VECTOR_TOOLS} and "-" in parameter_name:
-        provider = _command_provider(operation_ref.package)
-        if provider is not None and provider.get_help_text(ref) is None:
-            normalized = operation_ref.configuration(parameter_name.replace("-", "_"))
-            if provider.get_help_text(normalized) is not None:
-                return normalized
-    return ref
+    return operation_ref.configuration(parameter_name)

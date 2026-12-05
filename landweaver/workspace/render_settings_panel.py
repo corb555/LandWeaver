@@ -4,10 +4,9 @@ from __future__ import annotations
 
 import logging
 from typing import Any, Optional
-from geo_framework.documentation_provider import DocumentationProvider
 
 from geo_framework.yaml_util.yaml_settings_panel_base import YamlSettingsPanelBase
-from landweaver.helper.landweaver_help_mapper import map_help_context
+from landweaver.helper.landweaver_help_mapper import create_documentation_provider, map_help_context
 from geo_framework.yaml_util.yaml_reader import ConfigError, ConfigLoader
 from landweaverserver.common.yml_reader import ConfigError as ServerConfigError
 from landweaverserver.contract.schema import RENDER_SCHEMA, SectionName
@@ -45,10 +44,8 @@ class RenderSettingsPanel(YamlSettingsPanelBase):
             parent: Optional[QWidget] = None, ) -> None:
         self.orchestrator = orchestrator
 
-        # Documentation is a development-generated LandWeaverServer package resource. Read it
-        # once here; the shared editor never assumes an application-specific
-        # catalog location. as_file supports non-filesystem package resources.
-        documentation_provider = DocumentationProvider.from_packages({"LandWeaverServer": "landweaverserver", "GeoVectorTools": "GeoVectorTools","GeoRasterTools": "GeoRasterTools"})
+        # Load the same package-owned catalogs used by the Build editor.
+        documentation_provider = create_documentation_provider()
 
         super().__init__(config_path, config_error, validator=ConfigLoader(schema=RENDER_SCHEMA),
             domain=" ", config_class=RenderConfig,

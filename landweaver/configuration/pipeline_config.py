@@ -127,6 +127,8 @@ class PipelineConfig:
         config: Mapping[str, Any],
         section: str,
         item_name: str | None,
+        *,
+        field_path: tuple[str | int, ...] | None = None,
     ) -> dict[str, Any]:
         """Provide LiteBuild-specific metadata for documentation resolution.
 
@@ -134,11 +136,34 @@ class PipelineConfig:
             config: Current configuration document, including unsaved edits.
             section: Selected top-level section.
             item_name: Selected item name, if any.
+            field_path: Absolute path to a field, when resolving a tooltip.
+                Profile overrides identify their command by the explicit step
+                key under PARAMETERS.
 
         Returns:
-            Runtime help metadata; empty for non-workflow selections.
+            Runtime command metadata, or an empty mapping for other fields.
         """
-        if section != "WORKFLOW" or not item_name:
+        if not item_name:
             return {}
-        command = cls.get_command(config, item_name)
+        if field_path is not None:
+            if field_path[:2] != (section, item_name):
+                return {}
+            if section == "PROFILES":
+                if (len(field_path) < 5 or field_path[2] != "PARAMETERS"
+                        or not isinstance(field_path[3], str)):
+                    return {}
+                step_name = field_path[3]
+            elif section == "WORKFLOW":
+                if len(field_path) < 4 or field_path[2] != "PARAMETERS":
+                    return {}
+                step_name = item_name
+            elif section == "PARAMETERS" and len(field_path) >= 3:
+                step_name = item_name
+            else:
+                return {}
+        elif section in {"WORKFLOW", "PARAMETERS"}:
+            step_name = item_name
+        else:
+            return {}
+        command = cls.get_command(config, step_name)
         return {"command": command} if command else {}
