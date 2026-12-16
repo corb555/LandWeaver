@@ -40,7 +40,20 @@ class _UnavailableEditor(QWidget):
 
 
 class ThemeTab(ConfigWorkspaceTab):
-    """Coordinate the theme source editor and palette editor.
+    """Coordinate the theme source editor and shared QML palette editor.
+
+    The ``theme_registry`` section of render.yml is application metadata for
+    the Theme workspace, not a rendering operation. Select a classification
+    source to edit its YAML definitions. The shared palette combines category
+    values from all configured sources, not just the currently selected one.
+
+    Configuration:
+        sources:
+            Nonempty list of unique, nonblank logical file keys declared
+            under ``files``. Each identifies a classification YAML file.
+            List order determines the source selector order, with the first
+            source selected initially. All listed sources contribute category
+            values to the shared palette referenced by ``files.theme_qml``.
 
     Args:
         config_mgr: Validated RenderConfig owning the configured file paths.

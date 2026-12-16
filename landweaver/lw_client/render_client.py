@@ -19,7 +19,7 @@ from PySide6.QtNetwork import QLocalSocket
 
 from landweaver.lw_client.daemon_launcher import RenderDaemonError, ensure_render_daemon
 from landweaverserver.contract.protocol import (
-    ClientMsgType, RenderRequest, ReportRequest, ServerMsgType, Severity, SERVER_CONFIG,
+    ClientMsgType, RenderRequest, ReportRequest, ProgressResponse, ServerMsgType, Severity, SERVER_CONFIG,
 )
 
 
@@ -45,8 +45,8 @@ class RenderClient(QObject):
     Qt Signals:
         status_event (Signal[RenderClientEvent]): Semantic server/render lifecycle event intended
         for presentation layers such as RenderTab. The event contains no user-facing text.
-        progress_received (Signal[float]): Emitted when rendering progress updates (value from
-        0.0 to 1.0).
+        progress_received (Signal[str, float, int]): Emitted with request ID, progress
+        percentage (0.0 to 100.0), and estimated remaining seconds (-1 if unknown).
         message_event (Signal[str]): Human-readable diagnostic/log text. This is not authoritative
         application status.
         job_finished (Signal[bool, str]): Emitted upon job completion as `(success_flag,
@@ -64,7 +64,7 @@ class RenderClient(QObject):
     """
 
     status_event = Signal(object)  # RenderClientEvent
-    progress_received = Signal(str, float)  # (request_id, progress)
+    progress_received = Signal(str, float, int)  # (request_id, progress, remaining seconds)
     message_event = Signal(str)
     job_finished = Signal(str, bool, str)  # (request_id, success, output_path)
     error_occurred = Signal(str, int, str)  # (request_id, severity, details); empty for local errors
@@ -348,7 +348,8 @@ class RenderClient(QObject):
         """Parse structured daemon response messages and emit appropriate Qt signals.
 
         Supported Message Schemas (`ServerMsgType`):
-            - `PROGRESS`: Expects `{"progress": float}` -> emits `progress_received(float)`.
+            - `PROGRESS`: Decodes a ProgressResponse and emits
+              `progress_received(request_id, progress, remaining)`.
             - `COMPLETE`: Expects `{"path": str}` -> emits `job_finished(True, path)` & disconnects.
             - `ERROR`: Expects `{"severity": int, "message": str, "report": str}`
                        -> emits `error_occurred(severity, msg)` & disconnects.
@@ -398,7 +399,14 @@ class RenderClient(QObject):
 
         match msg_type:
             case ServerMsgType.PROGRESS:
-                self.progress_received.emit(request_id, float(message.get("progress", 0.0)))
+                try:
+                    response = ProgressResponse.from_dict(message)
+                except ValueError as exc:
+                    self.message_event.emit(f"Invalid progress response: {exc}")
+                    return
+                self.progress_received.emit(
+                    response.request_id, float(response.progress), response.remaining
+                )
 
             case ServerMsgType.COMPLETE:
                 self.status_event.emit(RenderClientEvent.RENDER_COMPLETE)

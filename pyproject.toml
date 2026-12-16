@@ -1,24 +1,15 @@
 [build-system]
-# Setuptools >= 61.0 is required for PEP 621 [project] table support
-requires = ["setuptools>=61.0", "wheel"]
+requires = ["setuptools>=77.0.3"]
 build-backend = "setuptools.build_meta"
 
 [project]
 name = "LandWeaver"
 version = "1.5"
-description = "LandWeaver produces highly refined naturalistic map backgrounds from Digital Elevation Models (DEMs) and other raster inputs."
+description = "LandWeaver produces highly refined  map backgrounds from Digital Elevation Models (DEMs) and other raster inputs."
 authors = [{ name = "corb" }]
 readme = { file = "README.md", content-type = "text/markdown" }
-requires-python = ">=3.10"
-license = { text = "MIT" }
-
-dependencies = [
-    "numpy>=2.0.0",
-    "rasterio>=1.4.0",
-    "PySide6>=6.8.0",
-    "PyYAML>=6.0.0",
-    "scipy>=1.14.0",
-]
+requires-python = ">=3.12"
+license = "MIT"
 
 keywords = ["GDAL", "GIS", "DEM", "Elevation", "workflow", "map-making"]
 classifiers = [
@@ -26,17 +17,50 @@ classifiers = [
     "Environment :: X11 Applications :: Qt",
     "Intended Audience :: Science/Research",
     "Topic :: Scientific/Engineering :: GIS",
-    "License :: OSI Approved :: MIT License",
     "Programming Language :: Python :: 3",
-    "Programming Language :: Python :: 3.10",
-    "Programming Language :: Python :: 3.11",
     "Programming Language :: Python :: 3.12",
     "Programming Language :: Python :: 3.13",
 ]
 
+# Conda users: install dependencies through Conda and install
+# GeoSuite packages using pip with --no-deps.
+# See the installation documentation.
+
+dependencies = [
+    "PyYAML>=6.0.0",
+    "PySide6>=6.8.0",
+    "LandWeaverServer",
+    "LiteBuild",
+    "GeoFramework",
+    "GeoRasterTools",
+    "GeoRasterTools",
+]
+
+[tool.dependencies.catalog]
+numpy = { version = "~=2.2.6", group = "core" }
+YMLEditor = { version = "~=1.7.1", group = "core" }
+rasterio = { version = "~=1.4.3", group = "core" }
+scipy = { version = "~=1.16.2", group = "core" }
+PyYAML = { version = "~=6.0.2", group = "core", imports = ["yaml"] }
+tqdm = { version = "~=4.67.1", group = "core" }
+PySide6 = { version = ">=6.8.0", group = "core" }
+"ruamel.yaml" = { version = "", group = "core" }
+Pillow = { version = "", group = "core", imports = ["PIL"] }
+GDAL = { version = "", group = "core", imports = ["osgeo"] }
+pytest = { version = "", group = "test" }
+LiteBuild = { version = "", group = "core" }
+Cerberus = { version = "", group = "core", imports = ["cerberus"] }
+Fiona = { version = "", group = "core", imports = ["fiona"] }
+pandas = { version = "", group = "core" }
+pyproj = { version = "", group = "core" }
+GeoFramework = { version = "", group = "core", imports = ["geo_framework"] }
+opencv-python-headless = { version = "", group = "core", imports = ["cv2"] }
+scikit-image = { version = "", group = "core", imports = ["skimage"] }
+shapely = { version = "", group = "core" }
+
+
 [project.scripts]
 landweaver = "landweaver.application.main_window:main"
-LandWeaver = "landweaver.application.main_window:main"
 land-weaver-cli = "landweaver.application.land_weaver_cli:main"
 
 [project.urls]
@@ -52,9 +76,8 @@ include = ["landweaver*"]
 landweaver = [
     "resources/images/*",
     "resources/icons/*",
-    "resources/help.json",
+    "resources/catalog.json",
 ]
-
 
 [tool.griffe2md]
 # Docstring rendering
@@ -95,5 +118,5 @@ Build-DevDocs = "griffe2md landweaver -o docs/API.md"
 
 [tool.geoframework_build_catalog]
 source-roots = ["landweaver"]
-output = "landweaver/resources/help.json"
+output = "landweaver/resources/catalog.json"
 

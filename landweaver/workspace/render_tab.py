@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+from dataclasses import replace
 import logging
 from pathlib import Path
 from typing import Optional
@@ -30,13 +31,15 @@ from landweaverserver.common.yml_reader import ConfigError as ServerConfigError
 from landweaverserver.contract.protocol import RenderRequest, ReportRequest
 from landweaver.helper.image_area import ImageArea, ImageState
 from landweaver.helper.inspect_point import inspect_sources_at_latlon
-from landweaver.helper.raster_point import image_pixel_to_latlon
+from landweaver.helper.raster_point import (
+    image_pixel_to_latlon, geographic_to_fractional, target_in_preview,
+)
 from landweaver.helper.job_eta import JobEta
 from geo_framework.collapsible_panel import CollapsiblePanel
 from geo_framework.stylesheet import STYLE_COLORS
 from geo_framework.config_workspace_tab import ConfigWorkspaceTab
 from geo_framework.documentation_viewer import DocumentationViewer
-from geo_framework.documentation_provider import DocumentationProvider
+from geo_framework.catalog_provider import CatalogProvider
 from landweaver.workspace.render_report_html import generate_render_html
 from landweaver.workspace.render_settings_panel import RenderSettingsPanel
 from landweaver.workspace.photo_finish_settings_panel import (
@@ -95,11 +98,13 @@ PREVIEW_LOAD_DELAY_MS = 50
 STATUS_MESSAGE_DURATION_MS = 5000
 RENDER_LOCK_MESSAGE = "Rendering in progress — editing and saving are disabled."
 PREVIEW_TIMEOUT_MS = 60_000
+PIXEL_TRACE_FILENAME = "pixel_trace.json"
 
 class RenderTab(ConfigWorkspaceTab):
     """Tab for editting settings, rendering and previewing  TIFF rasters."""
 
     inspection_ready = Signal(object)
+    trace_results_changed = Signal(object)
 
     PREVIEW_MIN_HEIGHT = 10
 
@@ -171,6 +176,10 @@ class RenderTab(ConfigWorkspaceTab):
             if preview_output_directory is not None else None
         )
         self._preview_rotation: PreviewRotation | None = None
+        self._trace_target: tuple[float, float] | None = None
+        self.trace_results: dict | None = None
+        self.trace_result_request_id: str | None = None
+        self._pending_trace = False
 
     def _install_docs_placeholder(self, panel: QWidget) -> None:
         """Install the HTML report generator in the existing Docs tab."""
@@ -222,7 +231,7 @@ class RenderTab(ConfigWorkspaceTab):
         """
         self._docs_generate_button.setEnabled(True)
         try:
-            provider = DocumentationProvider.from_packages(
+            provider = CatalogProvider.from_packages(
                 {"LandWeaverServer": "landweaverserver"}
             )
         except (OSError, ValueError) as exc:
@@ -467,6 +476,10 @@ class RenderTab(ConfigWorkspaceTab):
         self.set_action_panel(self.render_panel)
 
         self.btn_preview.clicked.connect(self.on_preview_clicked)
+        self.btn_trace.clicked.connect(self.on_trace_clicked)
+        self.render_settings_panel.file_saved.connect(self._update_trace_button)
+        self.size_combo.currentIndexChanged.connect(self._update_trace_button)
+        self.center_combo.currentIndexChanged.connect(self._update_trace_button)
         self.btn_render.clicked.connect(self.on_render_clicked)
         self.region_combo.currentTextChanged.connect(self._on_region_changed)
         self.region_combo.activated.connect(self._remember_active_profile)
@@ -511,6 +524,7 @@ class RenderTab(ConfigWorkspaceTab):
         # Render parameters cannot be changed while a job is outstanding.
         for control in (self.region_combo, self.size_combo, self.center_combo, self.btn_manage_markers):
             control.setEnabled(not busy)
+        self._update_trace_button()
 
     def _rollback_preview_rotation(self) -> None:
         """Restore the previous successful TIFF after a terminal preview failure."""
@@ -533,6 +547,7 @@ class RenderTab(ConfigWorkspaceTab):
         self._preview_timeout.stop()
         self._pending_image_state = None
         self._pending_profile = None
+        self._pending_trace = False
         self._active_request_id = None
         if self._render_busy:
             self._set_render_busy(False)
@@ -601,6 +616,9 @@ class RenderTab(ConfigWorkspaceTab):
                 self.region_combo.setCurrentText(selected)
         fit_combo_contents(self.region_combo)
         self.bookmarks.reload()
+        if self.get_region() != current_profile:
+            self._clear_trace_target()
+        self._update_trace_button()
 
     @Slot(int)
     def _remember_active_profile(self, index: int) -> None:
@@ -625,6 +643,8 @@ class RenderTab(ConfigWorkspaceTab):
             index = self.size_combo.findData(DEFAULT_PREVIEW_SIZE)
         with QSignalBlocker(self.size_combo):
             self.size_combo.setCurrentIndex(index)
+        if hasattr(self, "btn_trace"):
+            self._update_trace_button()
 
     @Slot(int)
     def _remember_preview_size(self, index: int) -> None:
@@ -668,6 +688,9 @@ class RenderTab(ConfigWorkspaceTab):
 
         # Preview controls
         self.btn_preview = QPushButton("Preview")
+        self.btn_trace = QPushButton("Trace")
+        self.btn_trace.setEnabled(False)
+        self.btn_trace.setToolTip("Set a trace target in the rendered image first.")
 
         self.size_combo = QComboBox()
         for label, value in sorted(PREVIEW_SIZE_OPTIONS, key=lambda item: item[0].casefold()):
@@ -687,6 +710,7 @@ class RenderTab(ConfigWorkspaceTab):
         panel_layout.addWidget(self.btn_render)
         panel_layout.addStretch()
         panel_layout.addWidget(self.btn_preview)
+        panel_layout.addWidget(self.btn_trace)
         panel_layout.addWidget(QLabel("Size:"))
         panel_layout.addWidget(self.size_combo)
         panel_layout.addWidget(QLabel("Focus:"))
@@ -829,6 +853,7 @@ class RenderTab(ConfigWorkspaceTab):
         """Manage project bookmarks and update the Focus selector."""
         if not self._render_busy:
             self.bookmarks.manage()
+            self._update_trace_button()
 
     def get_region(self):
         return self.region_combo.currentText().strip()
@@ -890,6 +915,11 @@ class RenderTab(ConfigWorkspaceTab):
         self._clear_preview()
         self._pending_image_state = image_state
         self._pending_profile = params.region
+        self._pending_trace = params.pixel_trace is not None
+        if self._pending_trace:
+            self.trace_results = None
+            self.trace_result_request_id = None
+            self.trace_results_changed.emit(None)
         self._set_render_busy(True)
 
         if not self.render_client.request_render(params=params):
@@ -906,6 +936,15 @@ class RenderTab(ConfigWorkspaceTab):
 
     @Slot()
     def on_preview_clicked(self) -> None:
+        self._submit_preview(trace=False)
+
+    @Slot()
+    def on_trace_clicked(self) -> None:
+        """Submit a preview carrying the selected geographic trace target."""
+        self._submit_preview(trace=True)
+
+    def _submit_preview(self, *, trace: bool) -> None:
+        """Use the existing preview save, validation and rotation lifecycle."""
         if self._render_busy:
             return
         if not self.save_if_dirty():
@@ -918,7 +957,15 @@ class RenderTab(ConfigWorkspaceTab):
 
         try:
             params = self._render_request_params(preview_flag=True)
-        except ValueError as exc:
+            if trace:
+                target = self._trace_target
+                if target is None or not self._trace_target_in_preview(params):
+                    raise ValueError("Trace target is outside the requested preview or not selected.")
+                params = replace(params, pixel_trace={"latitude": target[0], "longitude": target[1]})
+        except (ValueError, OSError, RuntimeError, TypeError, ConfigError,
+                ServerConfigError, RasterioError, ProjError) as exc:
+            if trace:
+                self._update_trace_button()
             QMessageBox.warning(self, "Invalid Render Parameters", str(exc))
             return
 
@@ -984,6 +1031,51 @@ class RenderTab(ConfigWorkspaceTab):
     def _on_region_changed(self, _region: str) -> None:
         """Reload Preview Markers for the newly selected Region."""
         self.bookmarks.reload()
+        self._clear_trace_target()
+        self._update_trace_button()
+
+    def _clear_trace_target(self) -> None:
+        """Clear the selected geographic location on a profile change."""
+        self._trace_target = None
+        self.trace_results = None
+        self.trace_result_request_id = None
+        self.trace_results_changed.emit(None)
+        if self.image_area is not None:
+            self.image_area.set_trace_position(None)
+
+    def _trace_target_in_preview(self, params: RenderRequest | None = None) -> bool:
+        """Validate against the requested anchor window, not the displayed TIFF."""
+        if self._trace_target is None:
+            return False
+        reference = resolve_preview_reference(
+            self._config_path, self.get_region(), pipeline_path=self._pipeline_path)
+        if params is None:
+            fraction = float(self.size_combo.currentData())
+            row, col = self.bookmarks.selected_center(lambda: reference)
+        else:
+            fraction = params.render_fraction
+            row, col = params.preview_center_vertical, params.preview_center_horizontal
+        return target_in_preview(reference, *self._trace_target,
+                                 render_fraction=fraction, row_focus=row, col_focus=col)
+
+    def _update_trace_button(self, *_args) -> None:
+        """Enable Trace only for an idle render with an in-bounds target."""
+        if not hasattr(self, "btn_trace"):
+            return
+        enabled = False
+        message = "Set a trace target in the rendered image first."
+        if self._render_busy:
+            message = "Rendering in progress."
+        elif self._trace_target is not None:
+            try:
+                enabled = self._trace_target_in_preview()
+                message = ("Render a preview with the selected trace target."
+                           if enabled else "Trace target is outside the requested preview.")
+            except (OSError, ValueError, RuntimeError, TypeError, ConfigError,
+                    ServerConfigError, RasterioError, ProjError) as exc:
+                message = f"Cannot validate trace target: {exc}"
+        self.btn_trace.setEnabled(enabled)
+        self.btn_trace.setToolTip(message)
 
     @Slot(int, int, int, int)
     def _on_image_position_selected(
@@ -993,6 +1085,7 @@ class RenderTab(ConfigWorkspaceTab):
         if image_state is None or self._displayed_output_path is None:
             return
 
+        sampled_rgb = self.image_area.inspection_sample_rgb if self.image_area else None
         menu = QMenu(self)
 
         save_marker_action = None
@@ -1000,6 +1093,9 @@ class RenderTab(ConfigWorkspaceTab):
                 and image_state in (ImageState.FULL_RENDER, ImageState.PREVIEW)):
             save_marker_action = menu.addAction("Save Preview Center…")
 
+        trace_action = None
+        if (not self._render_busy and self._displayed_profile == self.get_region()):
+            trace_action = menu.addAction("Set Trace Target")
         inspect_action = menu.addAction("Inspect Here")
         selected_action = menu.exec(QCursor.pos())
 
@@ -1016,6 +1112,20 @@ class RenderTab(ConfigWorkspaceTab):
                 QMessageBox.warning(self, "Save Bookmark", str(exc))
                 return
             self.bookmarks.add_at(latitude, longitude)
+            self._update_trace_button()
+            return
+
+        if selected_action == trace_action:
+            try:
+                self._trace_target = image_pixel_to_latlon(
+                    self._displayed_output_path, x, y,
+                    image_width=image_width, image_height=image_height)
+                self.image_area.set_trace_position((x + 0.5, y + 0.5))
+                self._update_trace_button()
+                self.info_message(f"Trace target: {self._trace_target[0]:.6f}, "
+                                  f"{self._trace_target[1]:.6f}")
+            except (ValueError, OSError, RasterioError, ProjError) as exc:
+                QMessageBox.warning(self, "Set Trace Target", str(exc))
             return
 
         if selected_action == inspect_action:
@@ -1024,11 +1134,13 @@ class RenderTab(ConfigWorkspaceTab):
                 y=y,
                 image_width=image_width,
                 image_height=image_height,
+                sampled_rgb=sampled_rgb,
             )
 
     def _inspect_image_position(
-            self, *, x: int, y: int, image_width: int, image_height: int, ) -> None:
-        """Inspect configured source factors at one selected render pixel."""
+            self, *, x: int, y: int, image_width: int, image_height: int,
+            sampled_rgb: tuple[int, int, int] | None = None, ) -> None:
+        """Inspect source factors and the captured display color at a render pixel."""
         output_path = self._displayed_output_path
         if output_path is None:
             return
@@ -1041,13 +1153,32 @@ class RenderTab(ConfigWorkspaceTab):
                 image_width=image_width,
                 image_height=image_height,
             )
+        except (OSError, ValueError, RasterioError, ProjError) as exc:
+            self.error_message(f"Inspect Here failed: {exc}")
+            return
+        self._inspect_geographic_position(latitude, longitude, sampled_rgb=sampled_rgb,
+                                          activate_blend=True)
+
+    def _inspect_geographic_position(
+            self, latitude: float, longitude: float, *,
+            sampled_rgb: tuple[int, int, int] | None,
+            activate_blend: bool,
+    ) -> None:
+        """Publish source inspection results through the shared palette workflow.
+
+        Args:
+            latitude: Selected WGS84 latitude.
+            longitude: Selected WGS84 longitude.
+            sampled_rgb: Displayed RGB at the target, if available.
+            activate_blend: Whether to navigate to Blend after updating palettes.
+        """
+        try:
             results = inspect_sources_at_latlon(
-                latitude,
-                longitude,
-                config_path=self._config_path,
+                latitude, longitude, config_path=self._config_path,
                 pipeline_path=self._pipeline_path,
             )
-        except (ServerConfigError, ConfigError, OSError, ValueError) as exc:
+        except (ServerConfigError, ConfigError, OSError, ValueError, RuntimeError,
+                RasterioError, ProjError, MemoryError) as exc:
             self.error_message(f"Inspect Here failed: {exc}")
             return
 
@@ -1066,6 +1197,8 @@ class RenderTab(ConfigWorkspaceTab):
             "latitude": latitude,
             "longitude": longitude,
             "results": results,
+            "sampled_rgb": sampled_rgb,
+            "activate_blend": activate_blend,
         })
 
     def set_external_config_error(
@@ -1139,11 +1272,50 @@ class RenderTab(ConfigWorkspaceTab):
         self._displayed_image_state = image_state
         self._displayed_output_path = output_path
         self._displayed_profile = self._pending_profile
+        trace_target = self._trace_target if self._pending_trace else None
+        trace_fraction = None
+        if trace_target is not None:
+            try:
+                row, col = geographic_to_fractional(output_path, *trace_target)
+                self.image_area.set_trace_fraction(row, col)
+                trace_fraction = (row, col)
+            except (ValueError, OSError, RasterioError, ProjError) as exc:
+                self.warning_message(f"Cannot display trace target: {exc}")
+        if self._pending_trace:
+            self._load_trace_results(output_path)
         if image_state is ImageState.PREVIEW:
             self._commit_preview_rotation()
         self._finish_render_request()
         self._update_photo_finish_button()
         self.status_message("Ready", STATUS_MESSAGE_DURATION_MS)
+        if trace_target is not None:
+            sampled_rgb = (self.image_area.sample_display_fraction(*trace_fraction)
+                           if trace_fraction is not None else None)
+            self._inspect_geographic_position(*trace_target, sampled_rgb=sampled_rgb,
+                                              activate_blend=False)
+
+    def _load_trace_results(self, output_path: Path) -> None:
+        """Load the diagnostic for the active successful Trace response."""
+        path = output_path.parent / PIXEL_TRACE_FILENAME
+        try:
+            with path.open(encoding="utf-8") as stream:
+                result = json.load(stream)
+            if (not isinstance(result, dict)
+                    or set(result) != {"pixel", "surfaces", "pipeline"}
+                    or not isinstance(result["pixel"], list)
+                    or len(result["pixel"]) != 2
+                    or not all(type(value) is int and value >= 0 for value in result["pixel"])
+                    or not isinstance(result["surfaces"], dict)
+                    or not isinstance(result["pipeline"], list)
+                    or not result["pipeline"]):
+                raise ValueError("Invalid Pixel Trace diagnostic structure.")
+        except (OSError, ValueError) as exc:
+            self.warning_message(f"Cannot load Pixel Trace results: {exc}")
+            return
+        self.trace_results = result
+        self.trace_result_request_id = self._active_request_id
+        self.trace_results_changed.emit(result)
+        self.info_message(f"Pixel Trace results: {path}")
 
     def error_message(self, text):
         self._console.log("Render", f"❌Error {text}", MessageSeverity.ERROR)

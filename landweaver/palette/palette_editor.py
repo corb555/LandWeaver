@@ -76,7 +76,7 @@ class BlendedPaletteEditorWidget(QWidget):
         self.action_bar.sig_inspect.connect(self.on_inspect)
 
         self._inspection = {}
-        self.inspection_values = InspectionValuesWidget(self.mgr.inspect_specs)
+        self.inspection_values = InspectionValuesWidget(self.mgr.inspect_specs, show_sampled=True)
         layout.addWidget(self.action_bar)
         layout.addWidget(self.inspection_values)
         # Keep Save/Insert/Delete and inspected values below the table, rather
@@ -128,11 +128,13 @@ class BlendedPaletteEditorWidget(QWidget):
 
     def apply_inspection_results(
             self, results: dict, *, latitude: float | None = None,
-            longitude: float | None = None, ) -> None:
+            longitude: float | None = None,
+            sampled_rgb: tuple[int, int, int] | None = None, ) -> None:
         """Display inspection values and set the blend sliders from factor results."""
 
         self._inspection = results
         self.inspection_values.apply_results(results)
+        self.inspection_values.set_sampled_color(sampled_rgb)
         sliders_by_factor = {
             self.mgr.factor_names[0]: self.slider1["slider"],
             self.mgr.factor_names[1]: self.slider2["slider"],

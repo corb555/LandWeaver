@@ -99,7 +99,7 @@ Name | Description
 ##### `landweaver.application.land_weaver_cli.CliRunner`
 
 ```python
-CliRunner(client: RenderClient, app: QCoreApplication, progress: QCoreApplication) -> None
+CliRunner(client: RenderClient, app: QCoreApplication, progress) -> None
 ```
 
 Bases: <code>[QObject](#PySide6.QtCore.QObject)</code>
@@ -1082,7 +1082,8 @@ Name | Type | Description | Default
 
 Type | Description
 ---- | -----------
-<code>[dict](#dict)[[str](#str), [Any](#typing.Any)]</code> | Runtime command metadata, or an empty mapping for other fields.
+<code>[dict](#dict)[[str](#str), [Any](#typing.Any)]</code> | Runtime command metadata, including an option-field marker for
+<code>[dict](#dict)[[str](#str), [Any](#typing.Any)]</code> | parameter tooltips, or an empty mapping for other fields.
 
 ###### `landweaver.configuration.pipeline_config.PipelineConfig.section_item_names`
 
@@ -1209,9 +1210,38 @@ High-level help content for external tools. These functions are never actually c
 
 Name | Description
 ---- | -----------
-[`gdaldem_hillshade`](#landweaver.external_command_help.gdaldem_hillshade) | Generate a terrain hillshade using GDAL.
+[`gdal_raster_stack`](#landweaver.external_command_help.gdal_raster_stack) | Combine raster bands into a single multiband dataset.
+[`gdal_translate`](#landweaver.external_command_help.gdal_translate) | Convert or modify a raster dataset.
+[`gdaldem_hillshade`](#landweaver.external_command_help.gdaldem_hillshade) | Generate a terrain hillshade from an elevation raster.
+[`gdaldem_slope`](#landweaver.external_command_help.gdaldem_slope) | Calculate terrain steepness from an elevation raster.
 [`gdalwarp`](#landweaver.external_command_help.gdalwarp) | Reproject, resample, or align raster datasets.
 [`mkdir`](#landweaver.external_command_help.mkdir) | Create directories.
+
+#### `landweaver.external_command_help.gdal_raster_stack`
+
+```python
+gdal_raster_stack() -> None
+```
+
+Combine raster bands into a single multiband dataset.
+
+Creates a virtual raster (VRT) or a physical raster dataset
+containing bands from the input datasets.
+
+See the GDAL documentation for details and configuration options.
+
+#### `landweaver.external_command_help.gdal_translate`
+
+```python
+gdal_translate() -> None
+```
+
+Convert or modify a raster dataset.
+
+Supports format conversion, cropping, resampling, band selection,
+and changes to pixel values or data types.
+
+See the GDAL documentation for details and configuration options.
 
 #### `landweaver.external_command_help.gdaldem_hillshade`
 
@@ -1219,10 +1249,24 @@ Name | Description
 gdaldem_hillshade() -> None
 ```
 
-Generate a terrain hillshade using GDAL.
+Generate a terrain hillshade from an elevation raster.
 
-Converts an elevation raster into a shaded-relief image
-using a specified lighting direction and elevation.
+Simulates illumination of the terrain using configured lighting
+parameters and a shading algorithm.
+
+See the GDAL documentation for details and configuration options.
+
+#### `landweaver.external_command_help.gdaldem_slope`
+
+```python
+gdaldem_slope() -> None
+```
+
+Calculate terrain steepness from an elevation raster.
+
+Produces a raster of slope values in degrees or percent grade.
+
+See the GDAL documentation for details and configuration options.
 
 #### `landweaver.external_command_help.gdalwarp`
 
@@ -1232,8 +1276,10 @@ gdalwarp() -> None
 
 Reproject, resample, or align raster datasets.
 
-GDAL Warp transforms raster datasets between coordinate
-systems and can align them to a specified pixel grid.
+Transforms rasters between coordinate systems and can set the
+output extent, resolution, and pixel grid.
+
+See the GDAL documentation for details and configuration options.
 
 #### `landweaver.external_command_help.mkdir`
 
@@ -1355,12 +1401,29 @@ Name | Description
 [`mousePressEvent`](#landweaver.helper.image_area.ImageArea.mousePressEvent) | Start a pan or capture an original-image pixel for inspection.
 [`mouseReleaseEvent`](#landweaver.helper.image_area.ImageArea.mouseReleaseEvent) | Complete pan or dispatch the source coordinate of a right-click.
 [`resizeEvent`](#landweaver.helper.image_area.ImageArea.resizeEvent) | Refit the raster after resize events settle.
+[`sample_display_fraction`](#landweaver.helper.image_area.ImageArea.sample_display_fraction) | Sample a visible geographic target using the normal Inspect display path.
 [`set_image`](#landweaver.helper.image_area.ImageArea.set_image) | Reject legacy pixmaps: they cannot provide lossless source zoom.
 [`set_photo_finish`](#landweaver.helper.image_area.ImageArea.set_photo_finish) | Preview unsaved photographic changes without writing source TIFFs.
 [`set_raster`](#landweaver.helper.image_area.ImageArea.set_raster) | Open a GeoTIFF and show it without a downsampled intermediate image.
+[`set_trace_fraction`](#landweaver.helper.image_area.ImageArea.set_trace_fraction) | Locate the crosshair using normalized coordinates of the active raster.
+[`set_trace_position`](#landweaver.helper.image_area.ImageArea.set_trace_position) | Show or clear the crosshair in native raster column/row coordinates.
 [`sizeHint`](#landweaver.helper.image_area.ImageArea.sizeHint) | Keep the viewer's preferred outer size independent of raster geometry.
 [`viewportSizeHint`](#landweaver.helper.image_area.ImageArea.viewportSizeHint) | Use the scroll-area default rather than the virtual raster canvas size.
 [`wheelEvent`](#landweaver.helper.image_area.ImageArea.wheelEvent) | Queue mouse-anchored zoom, rereading the full-resolution TIFF.
+
+**Attributes:**
+
+Name | Type | Description
+---- | ---- | -----------
+[`inspection_sample_rgb`](#landweaver.helper.image_area.ImageArea.inspection_sample_rgb) | <code>[tuple](#tuple)[[int](#int), [int](#int), [int](#int)] \| None</code> | Return the painted RGB captured at the last valid right-click.
+
+###### `landweaver.helper.image_area.ImageArea.inspection_sample_rgb`
+
+```python
+inspection_sample_rgb: tuple[int, int, int] | None
+```
+
+Return the painted RGB captured at the last valid right-click.
 
 ###### `landweaver.helper.image_area.ImageArea.clear_image`
 
@@ -1410,6 +1473,27 @@ resizeEvent(event) -> None
 
 Refit the raster after resize events settle.
 
+###### `landweaver.helper.image_area.ImageArea.sample_display_fraction`
+
+```python
+sample_display_fraction(row: float, col: float) -> tuple[int, int, int] | None
+```
+
+Sample a visible geographic target using the normal Inspect display path.
+
+**Parameters:**
+
+Name | Type | Description | Default
+---- | ---- | ----------- | -------
+`row` | <code>[float](#float)</code> | Normalized row of the active raster. | *required*
+`col` | <code>[float](#float)</code> | Normalized column of the active raster. | *required*
+
+**Returns:**
+
+Type | Description
+---- | -----------
+<code>[tuple](#tuple)[[int](#int), [int](#int), [int](#int)] \| None</code> | Display RGB including Photo Finish, or None if not visible.
+
 ###### `landweaver.helper.image_area.ImageArea.set_image`
 
 ```python
@@ -1454,6 +1538,22 @@ Type | Description
 <code>[OSError](#OSError)</code> | If the raster cannot be read.
 <code>[ValueError](#ValueError)</code> | If the TIFF's bands or data format are unsupported.
 
+###### `landweaver.helper.image_area.ImageArea.set_trace_fraction`
+
+```python
+set_trace_fraction(row: float, col: float) -> None
+```
+
+Locate the crosshair using normalized coordinates of the active raster.
+
+###### `landweaver.helper.image_area.ImageArea.set_trace_position`
+
+```python
+set_trace_position(position: tuple[float, float] | None) -> None
+```
+
+Show or clear the crosshair in native raster column/row coordinates.
+
 ###### `landweaver.helper.image_area.ImageArea.sizeHint`
 
 ```python
@@ -1491,7 +1591,7 @@ Identify the source of the displayed render.
 Name | Description
 ---- | -----------
 [`apply_contrast`](#landweaver.helper.inspect_point.apply_contrast) | Apply contrast around the 0.5 midpoint and clamp to 0..1.
-[`calculate_factor_value`](#landweaver.helper.inspect_point.calculate_factor_value) | Calculate the deterministic mapped-signal value for a sampled source.
+[`calculate_factor_value`](#landweaver.helper.inspect_point.calculate_factor_value) | Calculate a deterministic inspection approximation for a sampled source.
 [`inspect_reference_raster`](#landweaver.helper.inspect_point.inspect_reference_raster) | Sample one raster band at an EPSG:3857 point.
 [`inspect_sources`](#landweaver.helper.inspect_point.inspect_sources) | Inspect configured source rasters at one EPSG:3857 point.
 [`inspect_sources_at_latlon`](#landweaver.helper.inspect_point.inspect_sources_at_latlon) | Inspect configured source rasters at one EPSG:4326 latitude/longitude.
@@ -1511,7 +1611,21 @@ Apply contrast around the 0.5 midpoint and clamp to 0..1.
 calculate_factor_value(raw_value: float | str, factor_spec: dict[str, Any]) -> float | None
 ```
 
-Calculate the deterministic mapped-signal value for a sampled source.
+Calculate a deterministic inspection approximation for a sampled source.
+
+**Parameters:**
+
+Name | Type | Description | Default
+---- | ---- | ----------- | -------
+`raw_value` | <code>[float](#float) \| [str](#str)</code> | Sampled source value. | *required*
+`factor_spec` | <code>[dict](#dict)[[str](#str), [Any](#typing.Any)]</code> | Configured factor operation and parameters. | *required*
+
+**Returns:**
+
+Type | Description
+---- | -----------
+<code>[float](#float) \| None</code> | Normalized density before clustering, mapped signal after contrast,
+<code>[float](#float) \| None</code> | or None for unavailable values or unsupported operations.
 
 ##### `landweaver.helper.inspect_point.inspect_reference_raster`
 
@@ -1534,10 +1648,34 @@ Each entry identifies the source raster to sample and the factor whose
 deterministic start/full + contrast mapping should be calculated.
 
 Noise and other spatial shaping are intentionally not applied.
+Density factors are represented by normalized canopy density before clustering.
 
 Inspection samples the configured source-data region, which can differ from
 the region used to render the displayed image. Raster paths use the same
 manifest/standalone resolution contract as the rendering server.
+
+<details class="configuration" open markdown="1">
+<summary>Configuration</summary>
+
+region:
+    Required source-data region or build profile to inspect, under
+    the project's ``build`` directory. This can differ from the
+    region of the displayed render. Manifest mode uses this profile's
+    manifest and the configured consuming step.
+source:
+    Required logical raster source name for this inspection entry.
+    Resolve it using the render configuration's manifest or standalone
+    source declarations and sample the selected geographic location.
+factor:
+    Required name of a factor declared in the top-level ``factors``
+    mapping. Its ``band`` parameter selects the sampled raster band
+    (default 1). For ``mapped_signal``, inspection uses ``zero_at``,
+    ``full_at`` and ``contrast`` to calculate an approximate factor
+    value. For ``density``, inspection returns normalized density before
+    spatial clustering. Other operations return no calculated factor value. Noise,
+    gamma and other spatial shaping are not evaluated by inspection.
+
+</details>
 
 ##### `landweaver.helper.inspect_point.inspect_sources_at_latlon`
 
@@ -1866,7 +2004,7 @@ Name | Description
 ##### `landweaver.helper.landweaver_help_mapper.create_documentation_provider`
 
 ```python
-create_documentation_provider() -> DocumentationProvider
+create_documentation_provider() -> CatalogProvider
 ```
 
 Load the package catalogs used by both LandWeaver YAML editors.
@@ -1875,7 +2013,7 @@ Load the package catalogs used by both LandWeaver YAML editors.
 
 Type | Description
 ---- | -----------
-<code>[DocumentationProvider](#geo_framework.documentation_provider.DocumentationProvider)</code> | Provider for application, rendering, raster and vector documentation.
+<code>[CatalogProvider](#geo_framework.catalog_provider.CatalogProvider)</code> | Provider for application, rendering, build, raster and vector documentation.
 
 ##### `landweaver.helper.landweaver_help_mapper.map_help_context`
 
@@ -1896,8 +2034,9 @@ Name | Type | Description | Default
 
 Type | Description
 ---- | -----------
-<code>[HelpRef](#geo_framework.documentation_provider.HelpRef)</code> | Ordered Help references, from overview through common specification to
-<code>...</code> | operation-specific help. Missing or unrecognized commands return none.
+<code>[HelpRef](#geo_framework.catalog_provider.HelpRef)</code> | Ordered Help references, from overview through common specification to
+<code>...</code> | operation-specific help. Unrecognized command options return no mapping;
+<code>[tuple](#tuple)[[HelpRef](#geo_framework.catalog_provider.HelpRef), ...]</code> | workflow structural help remains available.
 
 ##### `landweaver.helper.landweaver_help_mapper.map_parameter_help`
 
@@ -1919,7 +2058,7 @@ Name | Type | Description | Default
 
 Type | Description
 ---- | -----------
-<code>[HelpRef](#geo_framework.documentation_provider.HelpRef) \| None</code> | Documentation reference, or ``None`` if the field cannot be mapped.
+<code>[HelpRef](#geo_framework.catalog_provider.HelpRef) \| None</code> | Documentation reference, or ``None`` if the field cannot be mapped.
 
 #### `landweaver.helper.manifest_refresh`
 
@@ -2086,7 +2225,7 @@ Name | Type | Description | Default
 
 Type | Description
 ---- | -----------
-<code>[Path](#pathlib.Path)</code> | Path of the full DEM used by rendering.
+<code>[Path](#pathlib.Path)</code> | Path of the full anchor raster used by rendering.
 
 #### `landweaver.helper.preview_settings`
 
@@ -2102,6 +2241,7 @@ Name | Description
 [`geographic_to_fractional`](#landweaver.helper.raster_point.geographic_to_fractional) | Convert a WGS84 point into the full raster's normalized position.
 [`image_pixel_to_latlon`](#landweaver.helper.raster_point.image_pixel_to_latlon) | Return lat/lon for a pixel in an image derived from a raster.
 [`raster_pixel_to_latlon`](#landweaver.helper.raster_point.raster_pixel_to_latlon) | Return the latitude/longitude at the center of one raster pixel.
+[`target_in_preview`](#landweaver.helper.raster_point.target_in_preview) | Check a geographic target against the server's exact preview window.
 
 ##### `landweaver.helper.raster_point.fractional_to_geographic`
 
@@ -2224,6 +2364,31 @@ Type | Description
 Type | Description
 ---- | -----------
 <code>[ValueError](#ValueError)</code> | If the raster has no CRS or the pixel is outside the raster.
+
+##### `landweaver.helper.raster_point.target_in_preview`
+
+```python
+target_in_preview(raster_path: str | Path, latitude: float, longitude: float, *, render_fraction: float, row_focus: float, col_focus: float) -> bool
+```
+
+Check a geographic target against the server's exact preview window.
+
+**Parameters:**
+
+Name | Type | Description | Default
+---- | ---- | ----------- | -------
+`raster_path` | <code>[str](#str) \| [Path](#pathlib.Path)</code> | Full render anchor raster. | *required*
+`latitude` | <code>[float](#float)</code> | WGS84 latitude. | *required*
+`longitude` | <code>[float](#float)</code> | WGS84 longitude. | *required*
+`render_fraction` | <code>[float](#float)</code> | Requested preview fraction. | *required*
+`row_focus` | <code>[float](#float)</code> | Normalized vertical focus. | *required*
+`col_focus` | <code>[float](#float)</code> | Normalized horizontal focus. | *required*
+
+**Returns:**
+
+Type | Description
+---- | -----------
+<code>[bool](#bool)</code> | True if the target belongs to the requested output window.
 
 #### `landweaver.helper.raster_view_source`
 
@@ -2639,8 +2804,8 @@ the main event loop.
 
 status_event (Signal[RenderClientEvent]): Semantic server/render lifecycle event intended
 for presentation layers such as RenderTab. The event contains no user-facing text.
-progress_received (Signal[float]): Emitted when rendering progress updates (value from
-0.0 to 1.0).
+progress_received (Signal[str, float, int]): Emitted with request ID, progress
+percentage (0.0 to 100.0), and estimated remaining seconds (-1 if unknown).
 message_event (Signal[str]): Human-readable diagnostic/log text. This is not authoritative
 application status.
 job_finished (Signal[bool, str]): Emitted upon job completion as `(success_flag,
@@ -2973,7 +3138,7 @@ Header widget for the color table editor.
 ##### `landweaver.palette.color_table.ColorTableWidget`
 
 ```python
-ColorTableWidget(manager: BlendedPaletteManager, parent: BlendedPaletteManager = None)
+ColorTableWidget(manager: BlendedPaletteManager, parent = None)
 ```
 
 Bases: <code>[QTableWidget](#PySide6.QtWidgets.QTableWidget)</code>
@@ -3024,7 +3189,7 @@ Update blend outputs without rebuilding the table.
 ##### `landweaver.palette.color_table.HsvShiftDialog`
 
 ```python
-HsvShiftDialog(title: str, parent: str = None)
+HsvShiftDialog(title: str, parent = None)
 ```
 
 Bases: <code>[QDialog](#PySide6.QtWidgets.QDialog)</code>
@@ -3158,7 +3323,7 @@ Name | Description
 ##### `landweaver.palette.inspection_values.InspectionValuesWidget`
 
 ```python
-InspectionValuesWidget(specs, parent = None)
+InspectionValuesWidget(specs, parent = None, *, show_sampled: bool = False)
 ```
 
 Bases: <code>[QWidget](#PySide6.QtWidgets.QWidget)</code>
@@ -3170,7 +3335,8 @@ Display configured raw and mapped values, plus the current ramp color.
 Name | Description
 ---- | -----------
 [`apply_results`](#landweaver.palette.inspection_values.InspectionValuesWidget.apply_results) | Display values in configuration order.
-[`set_color`](#landweaver.palette.inspection_values.InspectionValuesWidget.set_color) | Show current interpolated ramp color, not the rendered pixel.
+[`set_color`](#landweaver.palette.inspection_values.InspectionValuesWidget.set_color) | Update the calculated palette color without changing the sample.
+[`set_sampled_color`](#landweaver.palette.inspection_values.InspectionValuesWidget.set_sampled_color) | Set the fixed sampled display color for the current inspection.
 
 ###### `landweaver.palette.inspection_values.InspectionValuesWidget.apply_results`
 
@@ -3186,7 +3352,15 @@ Display values in configuration order.
 set_color(rgba)
 ```
 
-Show current interpolated ramp color, not the rendered pixel.
+Update the calculated palette color without changing the sample.
+
+###### `landweaver.palette.inspection_values.InspectionValuesWidget.set_sampled_color`
+
+```python
+set_sampled_color(rgb)
+```
+
+Set the fixed sampled display color for the current inspection.
 
 ##### `landweaver.palette.inspection_values.ramp_inspection_value`
 
@@ -3303,7 +3477,7 @@ Logical table-column groupings for the composite header.
 ##### `landweaver.palette.managed_color_table.ManagedColorTable`
 
 ```python
-ManagedColorTable(manager: BlendedPaletteManager, table_labels: dict[str, dict[str, str]], parent: dict[str, dict[str, str]] = None) -> None
+ManagedColorTable(manager: BlendedPaletteManager, table_labels: dict[str, dict[str, str]], parent = None) -> None
 ```
 
 Bases: <code>[QWidget](#PySide6.QtWidgets.QWidget)</code>
@@ -3724,7 +3898,7 @@ Name | Description
 ###### `landweaver.palette.palette_editor.BlendedPaletteEditorWidget.apply_inspection_results`
 
 ```python
-apply_inspection_results(results: dict, *, latitude: float | None = None, longitude: float | None = None) -> None
+apply_inspection_results(results: dict, *, latitude: float | None = None, longitude: float | None = None, sampled_rgb: tuple[int, int, int] | None = None) -> None
 ```
 
 Display inspection values and set the blend sliders from factor results.
@@ -3759,7 +3933,7 @@ Called by MainWindow after loading files.
 
 Name | Description
 ---- | -----------
-[`BlendedPaletteManager`](#landweaver.palette.palette_manager.BlendedPaletteManager) | Manage the four palettes used by a configurable two-factor blend.
+[`BlendedPaletteManager`](#landweaver.palette.palette_manager.BlendedPaletteManager) | Manage four color palettes and visualize their two-factor blend.
 [`PaletteBinding`](#landweaver.palette.palette_manager.PaletteBinding) | Connect a manager buffer slot to a configured ramp.
 [`PaletteManagerBase`](#landweaver.palette.palette_manager.PaletteManagerBase) | Shared palette-manager lifecycle.
 [`PaletteRepository`](#landweaver.palette.palette_manager.PaletteRepository) | Shared file access for palette managers.
@@ -3773,7 +3947,46 @@ BlendedPaletteManager(config_mgr: RenderConfig)
 
 Bases: <code>[PaletteManagerBase](#landweaver.palette.palette_manager.PaletteManagerBase)</code>
 
-Manage the four palettes used by a configurable two-factor blend.
+Manage four color palettes and visualize their two-factor blend.
+
+The ``blend_editor`` section of render.yml is application metadata for the
+Blend workspace and point inspection. It names the palette files and the
+two blend axes; it does not define the server's compositing pipeline.
+Adjust the two sliders to explore intermediate colors, or inspect a map
+location to populate the configured factor controls from sampled values.
+
+<details class="configuration" open markdown="1">
+<summary>Configuration</summary>
+
+type:
+    Blend editor layout. Must be ``four_way_blend`` for the supported
+    two-axis, four-palette editor.
+factors:
+    Mapping of exactly two named blend axes, in YAML order. Each axis
+    defines distinct ``low`` and ``high`` endpoint labels. The first
+    axis groups the palettes; the second selects within each group.
+low:
+    Nonempty label for the low endpoint of this blend axis. Must
+    differ from ``high`` and match a key in the palette mapping.
+high:
+    Nonempty label for the high endpoint of this blend axis. Must
+    differ from ``low`` and match a key in the palette mapping.
+palettes:
+    Two-by-two mapping of four palette file references. Outer keys
+    match the first axis endpoints and inner keys match the second
+    axis endpoints. Each leaf names a color ramp under ``files``.
+inspect:
+    Mapping of named raster inspection entries. Each entry identifies
+    a source and factor to inspect and may bind the result to a blend
+    axis through ``controls``. The palette manager accepts omission;
+    point inspection requires at least one entry.
+controls:
+    Optional name of a blend axis declared in ``blend_editor.factors``.
+    The inspected factor value updates that axis's slider. At most one
+    inspection entry may control each axis. Omit to inspect a value
+    without controlling a blend slider.
+
+</details>
 
 **Functions:**
 
@@ -4480,6 +4693,7 @@ Name | Description
 [`render_tab`](#landweaver.workspace.render_tab) | 
 [`theme_settings_panel`](#landweaver.workspace.theme_settings_panel) | Edit thematic classification YAML using GeoFramework's shared contract.
 [`theme_tab`](#landweaver.workspace.theme_tab) | Theme workspace: source-specific YAML plus source-independent palette.
+[`trace_tab`](#landweaver.workspace.trace_tab) | Read-only configuration and actual Pixel Trace results.
 
 #### `landweaver.workspace.blend_tab`
 
@@ -5023,6 +5237,7 @@ Name | Description
 [`enable_rendering`](#landweaver.workspace.render_tab.RenderTab.enable_rendering) | Activate Edit + Render mode when required dependencies are available.
 [`has_unsaved_changes`](#landweaver.workspace.render_tab.RenderTab.has_unsaved_changes) | Include edits from either configuration in the tab-leave contract.
 [`on_render_done`](#landweaver.workspace.render_tab.RenderTab.on_render_done) | Schedule loading of the rendered TIFF after the UI can repaint.
+[`on_trace_clicked`](#landweaver.workspace.render_tab.RenderTab.on_trace_clicked) | Submit a preview carrying the selected geographic trace target.
 [`save_if_dirty`](#landweaver.workspace.render_tab.RenderTab.save_if_dirty) | Resolve unsaved changes in both configurations before rendering/leaving.
 [`set_external_config_error`](#landweaver.workspace.render_tab.RenderTab.set_external_config_error) | Display an error discovered during application startup.
 [`set_target_profiles`](#landweaver.workspace.render_tab.RenderTab.set_target_profiles) | Provide TargetProfiles and activate rendering when possible.
@@ -5116,6 +5331,14 @@ on_render_done(output) -> None
 
 Schedule loading of the rendered TIFF after the UI can repaint.
 
+###### `landweaver.workspace.render_tab.RenderTab.on_trace_clicked`
+
+```python
+on_trace_clicked() -> None
+```
+
+Submit a preview carrying the selected geographic trace target.
+
 ###### `landweaver.workspace.render_tab.RenderTab.save_if_dirty`
 
 ```python
@@ -5204,7 +5427,7 @@ Name | Description
 ##### `landweaver.workspace.theme_settings_panel.ThemeSettingsPanel`
 
 ```python
-ThemeSettingsPanel(config_path: str | Path, config_error: Exception | None = None, parent: QWidget | None = None, *, documentation_provider: QWidget | None = None) -> None
+ThemeSettingsPanel(config_path: str | Path, config_error: Exception | None = None, parent: QWidget | None = None, *, documentation_provider = None) -> None
 ```
 
 Bases: <code>[YamlSettingsPanelBase](#geo_framework.yaml_util.yaml_settings_panel_base.YamlSettingsPanelBase)</code>
@@ -5259,17 +5482,34 @@ configured in ``render.yml``.
 
 Name | Description
 ---- | -----------
-[`ThemeTab`](#landweaver.workspace.theme_tab.ThemeTab) | Coordinate the theme source editor and palette editor.
+[`ThemeTab`](#landweaver.workspace.theme_tab.ThemeTab) | Coordinate the theme source editor and shared QML palette editor.
 
 ##### `landweaver.workspace.theme_tab.ThemeTab`
 
 ```python
-ThemeTab(config_mgr: RenderConfig, parent: QWidget | None = None, *, documentation_provider: QWidget | None = None, config_error: Exception | None = None)
+ThemeTab(config_mgr: RenderConfig, parent: QWidget | None = None, *, documentation_provider = None, config_error: Exception | None = None)
 ```
 
 Bases: <code>[ConfigWorkspaceTab](#geo_framework.config_workspace_tab.ConfigWorkspaceTab)</code>
 
-Coordinate the theme source editor and palette editor.
+Coordinate the theme source editor and shared QML palette editor.
+
+The ``theme_registry`` section of render.yml is application metadata for
+the Theme workspace, not a rendering operation. Select a classification
+source to edit its YAML definitions. The shared palette combines category
+values from all configured sources, not just the currently selected one.
+
+<details class="configuration" open markdown="1">
+<summary>Configuration</summary>
+
+sources:
+    Nonempty list of unique, nonblank logical file keys declared
+    under ``files``. Each identifies a classification YAML file.
+    List order determines the source selector order, with the first
+    source selected initially. All listed sources contribute category
+    values to the shared palette referenced by ``files.theme_qml``.
+
+</details>
 
 **Parameters:**
 
@@ -5301,4 +5541,90 @@ save_if_dirty() -> bool
 ```
 
 Use the normal YAML lifecycle, then protect unsaved QML edits.
+
+#### `landweaver.workspace.trace_tab`
+
+Read-only configuration and actual Pixel Trace results.
+
+**Classes:**
+
+Name | Description
+---- | -----------
+[`TraceSwatch`](#landweaver.workspace.trace_tab.TraceSwatch) | Paint nine un-interpolated color squares with central RGB and tooltip.
+[`TraceTab`](#landweaver.workspace.trace_tab.TraceTab) | Display the saved current render config and latest correlated trace.
+
+**Functions:**
+
+Name | Description
+---- | -----------
+[`number`](#landweaver.workspace.trace_tab.number) | Format finite diagnostic values without clipping their precision.
+[`swatch_widget`](#landweaver.workspace.trace_tab.swatch_widget) | Create a centered neighborhood with optional name and RGB label.
+[`validate_rgb`](#landweaver.workspace.trace_tab.validate_rgb) | Reject malformed neighborhoods before constructing display widgets.
+
+##### `landweaver.workspace.trace_tab.TraceSwatch`
+
+```python
+TraceSwatch(rgb, parent = None)
+```
+
+Bases: <code>[QWidget](#PySide6.QtWidgets.QWidget)</code>
+
+Paint nine un-interpolated color squares with central RGB and tooltip.
+
+##### `landweaver.workspace.trace_tab.TraceTab`
+
+```python
+TraceTab(config_path: Path, parent = None)
+```
+
+Bases: <code>[ConfigWorkspaceTab](#geo_framework.config_workspace_tab.ConfigWorkspaceTab)</code>
+
+Display the saved current render config and latest correlated trace.
+
+**Functions:**
+
+Name | Description
+---- | -----------
+[`apply_results`](#landweaver.workspace.trace_tab.TraceTab.apply_results) | Replace the output without navigating away from the active tab.
+[`reload_config`](#landweaver.workspace.trace_tab.TraceTab.reload_config) | Refresh the current saved configuration, retaining read-only mode.
+
+###### `landweaver.workspace.trace_tab.TraceTab.apply_results`
+
+```python
+apply_results(result)
+```
+
+Replace the output without navigating away from the active tab.
+
+###### `landweaver.workspace.trace_tab.TraceTab.reload_config`
+
+```python
+reload_config(*_args)
+```
+
+Refresh the current saved configuration, retaining read-only mode.
+
+##### `landweaver.workspace.trace_tab.number`
+
+```python
+number(value)
+```
+
+Format finite diagnostic values without clipping their precision.
+
+##### `landweaver.workspace.trace_tab.swatch_widget`
+
+```python
+swatch_widget(rgb, name = None, *, show_rgb = True)
+```
+
+Create a centered neighborhood with optional name and RGB label.
+
+##### `landweaver.workspace.trace_tab.validate_rgb`
+
+```python
+validate_rgb(rgb)
+```
+
+Reject malformed neighborhoods before constructing display widgets.
 

@@ -141,7 +141,8 @@ class PipelineConfig:
                 key under PARAMETERS.
 
         Returns:
-            Runtime command metadata, or an empty mapping for other fields.
+            Runtime command metadata, including an option-field marker for
+            parameter tooltips, or an empty mapping for other fields.
         """
         if not item_name:
             return {}
@@ -166,4 +167,9 @@ class PipelineConfig:
         else:
             return {}
         command = cls.get_command(config, step_name)
-        return {"command": command} if command else {}
+        if not command:
+            return {}
+        metadata: dict[str, Any] = {"command": command}
+        if field_path is not None:
+            metadata["parameter_field"] = True
+        return metadata

@@ -471,6 +471,12 @@ class ZZManagedColorTable(QWidget):
 class HsvShiftDialog(QDialog):
     """Dialog for shifting hue, saturation, and value for a palette column."""
 
+    SPIN_HEIGHT = 32
+    SPIN_WIDTH = 100
+    SPIN_BUTTON_WIDTH = 24
+    CONTROL_FONT_SIZE = 13
+    GRID_SPACING = 10
+
     def __init__(self, title: str, parent=None):
         """Initialize the HSV shift dialog.
 
@@ -485,6 +491,7 @@ class HsvShiftDialog(QDialog):
         layout = QVBoxLayout(self)
 
         grid = QGridLayout()
+        grid.setSpacing(self.GRID_SPACING)
         layout.addLayout(grid)
 
         self.hue_spin = QSpinBox()
@@ -501,6 +508,27 @@ class HsvShiftDialog(QDialog):
         self.val_spin.setRange(-100, 100)
         self.val_spin.setValue(0)
         self.val_spin.setSuffix("%")
+
+        # Scope larger hit targets to this dialog, not the application theme.
+        for spin in (self.hue_spin, self.sat_spin, self.val_spin):
+            spin.setMinimumHeight(self.SPIN_HEIGHT)
+            spin.setMinimumWidth(self.SPIN_WIDTH)
+            spin.setStyleSheet(f"""
+                QSpinBox {{
+                    font-size: {self.CONTROL_FONT_SIZE}px;
+                    padding-right: {self.SPIN_BUTTON_WIDTH + 4}px;
+                }}
+                QSpinBox::up-button, QSpinBox::down-button {{
+                    width: {self.SPIN_BUTTON_WIDTH}px;
+                    subcontrol-origin: border;
+                }}
+                QSpinBox::up-button {{ subcontrol-position: top right; }}
+                QSpinBox::down-button {{ subcontrol-position: bottom right; }}
+                QSpinBox::up-arrow, QSpinBox::down-arrow {{
+                    width: 12px;
+                    height: 8px;
+                }}
+            """)
 
         grid.addWidget(QLabel("Hue:"), 0, 0)
         grid.addWidget(self.hue_spin, 0, 1)

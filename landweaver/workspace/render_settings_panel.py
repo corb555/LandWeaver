@@ -3,10 +3,15 @@
 from __future__ import annotations
 
 import logging
+from copy import deepcopy
+from collections.abc import Mapping
 from typing import Any, Optional
 
 from geo_framework.yaml_util.yaml_settings_panel_base import YamlSettingsPanelBase
-from landweaver.helper.landweaver_help_mapper import create_documentation_provider, map_help_context
+from geo_framework.catalog_provider import CatalogProvider
+from landweaver.helper.landweaver_help_mapper import (
+    COMPOSITING_OVERVIEW, LANDWEAVER_SERVER, create_documentation_provider, map_help_context,
+)
 from geo_framework.yaml_util.yaml_reader import ConfigError, ConfigLoader
 from landweaverserver.common.yml_reader import ConfigError as ServerConfigError
 from landweaverserver.contract.schema import RENDER_SCHEMA, SectionName
@@ -31,6 +36,42 @@ RELATED_SECTIONS = {
 LOGGER = logging.getLogger(__name__)
 
 
+def _render_editor_schema(provider: CatalogProvider) -> dict[str, Any]:
+    """Bind published compositing parameter contracts to the editor schema.
+
+    The server's schema remains unchanged; RenderConfig owns semantic validation.
+    Both namespaces must be explicitly published for every allowed operation,
+    including operations with no parameters. If a contract is missing, retain
+    the unresolved selector so the existing YAML fallback remains available.
+
+    Args:
+        provider: Package-owned documentation and parameter schema provider.
+
+    Returns:
+        Independent editor schema with the published selectors bound when complete.
+    """
+    schema = deepcopy(RENDER_SCHEMA)
+    fields = schema["pipeline"]["schema"]["schema"]
+    namespaces = ("params", "system_params")
+    schemas = {namespace: {} for namespace in namespaces}
+    for operation in fields["op"]["allowed"]:
+        key = f"{COMPOSITING_OVERVIEW}.{operation}"
+        contract = provider.get_parameter_schema(key, catalog=LANDWEAVER_SERVER)
+        if not isinstance(contract, Mapping) or any(
+                not isinstance(contract.get(namespace), Mapping) for namespace in namespaces):
+            LOGGER.error(
+                "Cannot bind pipeline form schemas: missing or invalid parameter contract "
+                "%s:%s (expected params and system_params). Regenerate the server catalog.",
+                LANDWEAVER_SERVER, key,
+            )
+            return schema
+        for namespace in namespaces:
+            schemas[namespace][operation] = contract[namespace]
+    for namespace in namespaces:
+        fields[namespace]["meta"]["schemas"] = schemas[namespace]
+    return schema
+
+
 class RenderSettingsPanel(YamlSettingsPanelBase):
     """Edit the LandWeaver render configuration.
 
@@ -47,7 +88,7 @@ class RenderSettingsPanel(YamlSettingsPanelBase):
         # Load the same package-owned catalogs used by the Build editor.
         documentation_provider = create_documentation_provider()
 
-        super().__init__(config_path, config_error, validator=ConfigLoader(schema=RENDER_SCHEMA),
+        super().__init__(config_path, config_error, validator=ConfigLoader(schema=_render_editor_schema(documentation_provider)),
             domain=" ", config_class=RenderConfig,
             candidate_validator=RenderConfig.from_data, validator_error_type=ServerConfigError,
             history_enabled=True,

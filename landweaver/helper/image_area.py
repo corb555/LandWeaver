@@ -12,7 +12,7 @@ from pathlib import Path
 from typing import Optional
 
 from PySide6.QtCore import QPoint, QSize, QTimer, Qt, Signal, Slot
-from PySide6.QtGui import QImage, QPainter, QPixmap
+from PySide6.QtGui import QImage, QPainter, QPixmap, QColor, QPen
 from PySide6.QtWidgets import QAbstractScrollArea, QScrollArea, QWidget
 
 from landweaver.helper.raster_view_source import RasterViewSource
@@ -27,6 +27,7 @@ ZOOM_STEP = 1.15
 MIN_ZOOM_FACTOR = 0.1
 MAX_ZOOM_FACTOR = 32.0
 MAX_WIDGET_DIMENSION = 16_000_000
+TRACE_CROSSHAIR_RADIUS = 9
 
 
 class ImageState(Enum):
@@ -44,6 +45,7 @@ class _RasterCanvas(QWidget):
         self.source: RasterViewSource | None = None
         self.photo_finish: PhotoFinishSettings | None = None
         self.scale = 1.0
+        self.trace_position: tuple[float, float] | None = None
         self._cache_key: tuple[int, int, int, int, float] | None = None
         self._cache_image: QImage | None = None
 
@@ -60,6 +62,42 @@ class _RasterCanvas(QWidget):
         self._cache_key = None
         self._cache_image = None
         self.update()
+
+    def sample_display_rgb(self, point: QPoint) -> tuple[int, int, int] | None:
+        """Sample the painted image at a canvas-local logical pixel.
+
+        Args:
+            point: Selected logical position on the raster canvas.
+
+        Returns:
+            Display RGB, or None when no painted sample is available.
+        """
+        if self.source is None or not self.rect().contains(point):
+            return None
+        rgb = self._cached_rgb(point)
+        if rgb is None:
+            # A partial repaint may have replaced the cached window. Refresh the
+            # visible area through the normal display path, not a 1-pixel read
+            # (Photo Finish can depend on the surrounding image).
+            self.repaint(self.visibleRegion().boundingRect())
+            rgb = self._cached_rgb(point)
+        return rgb
+
+    def _cached_rgb(self, point: QPoint) -> tuple[int, int, int] | None:
+        """Return the physical image pixel at the selected logical position."""
+        image, key = self._cache_image, self._cache_key
+        if image is None or key is None:
+            return None
+        left, top, _, _, _ = key
+        dpr = image.devicePixelRatio()
+        x = round(point.x() * dpr) - left
+        y = round(point.y() * dpr) - top
+        if not (0 <= x < image.width() and 0 <= y < image.height()):
+            return None
+        color = image.pixelColor(x, y)
+        if not color.isValid() or color.alpha() == 0:
+            return None
+        return color.red(), color.green(), color.blue()
 
     def paintEvent(self, event) -> None:
         """Draw a native-source window that matches the exposed canvas area."""
@@ -98,6 +136,15 @@ class _RasterCanvas(QWidget):
             painter = QPainter(self)
             try:
                 painter.drawImage(rect.topLeft(), self._cache_image)
+                if self.trace_position is not None:
+                    col, row = self.trace_position
+                    x, y = round(col * self.scale), round(row * self.scale)
+                    radius = TRACE_CROSSHAIR_RADIUS
+                    # Paint an overlay, never alter cached pixels used by Inspect.
+                    for color, width in (("black", 3), ("white", 1)):
+                        painter.setPen(QPen(QColor(color), width))
+                        painter.drawLine(x - radius, y, x + radius, y)
+                        painter.drawLine(x, y - radius, x, y + radius)
             finally:
                 painter.end()
         except Exception as exc:
@@ -140,6 +187,7 @@ class ImageArea(QScrollArea):
         self._h_start = 0
         self._v_start = 0
         self._pending_image_position: tuple[int, int, int, int] | None = None
+        self._inspection_sample: tuple[int, int, int] | None = None
         self._zoom_anchor: QPoint | None = None
         self._zoom_native_anchor: tuple[float, float] | None = None
 
@@ -178,6 +226,18 @@ class ImageArea(QScrollArea):
         self._canvas.photo_finish = settings
         self._canvas.invalidate_pixels()
 
+    def set_trace_position(self, position: tuple[float, float] | None) -> None:
+        """Show or clear the crosshair in native raster column/row coordinates."""
+        self._canvas.trace_position = position
+        self._canvas.update()
+
+    def set_trace_fraction(self, row: float, col: float) -> None:
+        """Locate the crosshair using normalized coordinates of the active raster."""
+        if self._source is None or not (0 <= row < 1 and 0 <= col < 1):
+            self.set_trace_position(None)
+            return
+        self.set_trace_position((col * self._source.width, row * self._source.height))
+
     def set_raster(self, path: str | Path, image_state: ImageState) -> None:
         """Open a GeoTIFF and show it without a downsampled intermediate image.
 
@@ -193,9 +253,11 @@ class ImageArea(QScrollArea):
         old = self._source
         self._zoom_timer.stop()
         self._resize_timer.stop()
+        self.set_trace_position(None)
         self._source = source
         self._image_state = image_state
         self._pending_image_position = None
+        self._inspection_sample = None
         self._zoom_anchor = None
         self._zoom_native_anchor = None
         self._update_image()
@@ -211,9 +273,11 @@ class ImageArea(QScrollArea):
         self._zoom_timer.stop()
         self._resize_timer.stop()
         self._pending_image_position = None
+        self._inspection_sample = None
         self._zoom_anchor = None
         self._zoom_native_anchor = None
         old = self._source
+        self.set_trace_position(None)
         self._source = None
         self._image_state = None
         self._canvas.configure(None, 1.0)
@@ -307,11 +371,38 @@ class ImageArea(QScrollArea):
             self.horizontalScrollBar().setValue(int(native_anchor[0] * self._scale - anchor.x()))
             self.verticalScrollBar().setValue(int(native_anchor[1] * self._scale - anchor.y()))
 
+    def sample_display_fraction(self, row: float, col: float) -> tuple[int, int, int] | None:
+        """Sample a visible geographic target using the normal Inspect display path.
+
+        Args:
+            row: Normalized row of the active raster.
+            col: Normalized column of the active raster.
+
+        Returns:
+            Display RGB including Photo Finish, or None if not visible.
+        """
+        if self._source is None or not (0 <= row < 1 and 0 <= col < 1):
+            return None
+        point = QPoint(round(col * self._source.width * self._scale),
+                       round(row * self._source.height * self._scale))
+        if not self._canvas.visibleRegion().contains(point):
+            return None
+        return self._canvas.sample_display_rgb(point)
+
+    @property
+    def inspection_sample_rgb(self) -> tuple[int, int, int] | None:
+        """Return the painted RGB captured at the last valid right-click."""
+        return self._inspection_sample
+
     def mousePressEvent(self, event) -> None:
         """Start a pan or capture an original-image pixel for inspection."""
         if event.button() == Qt.MouseButton.RightButton:
-            self._pending_image_position = self._image_pixel_position(
-                event.position().toPoint())
+            point = event.position().toPoint()
+            self._pending_image_position = self._image_pixel_position(point)
+            self._inspection_sample = None
+            if self._pending_image_position is not None:
+                canvas_point = self._canvas.mapFrom(self.viewport(), point)
+                self._inspection_sample = self._canvas.sample_display_rgb(canvas_point)
             event.accept()
             return
         if event.button() == Qt.MouseButton.LeftButton:

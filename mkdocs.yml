@@ -1,0 +1,42 @@
+site_name: LandWeaver
+site_description: Naturalistic raster map rendering and build system
+repo_url: https://github.com/corb555/LandWeaver
+
+docs_dir: docs
+
+theme:
+  name: material
+
+plugins:
+  - search
+  - gen-files:
+      scripts:
+        - docs/gen_module_map.py
+  - mkdocstrings:
+      default_handler: python
+      handlers:
+        python:
+          paths:
+            - .
+          options:
+            show_source: true
+            show_root_heading: true
+            heading_level: 2
+            members_order: source
+            separate_signature: true
+            show_signature_annotations: true
+
+nav:
+  - Overview: overview.md
+  - Architecture: architecture.md
+  - Client Architecture: client_architecture.md
+  - Build Reference: reference_build.md
+  - Module Map: module_map.md
+
+
+markdown_extensions:
+  - admonition
+  - toc:
+      permalink: true
+  - pymdownx.details
+  - pymdownx.superfences

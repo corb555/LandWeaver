@@ -59,7 +59,7 @@ def _help_text(provider: Any, key: Any) -> str | None:
     """
     if provider is None or not isinstance(key, str) or not key.strip():
         return None
-    from geo_framework.documentation_provider import HelpRef
+    from geo_framework.catalog_provider import HelpRef
     value = provider.get_help_text(HelpRef(DOCUMENTATION_CATALOG, key))
     return value if isinstance(value, str) and value.strip() else None
 
@@ -212,7 +212,7 @@ def _step_rows(steps: list[dict], documentation_provider: Any = None) -> str:
               · buffer: {target}</div>
             <div class="io-grid"><div><h4>Reads</h4>{_links(step.get("reads"))}</div>
             <div><h4>Writes</h4>{_links(step.get("writes"))}</div></div>
-            {_help_html(documentation_provider, step.get("documentation_key"), heading="Operation documentation")}
+            {_help_html(documentation_provider, step.get("documentation_key"), heading="Operation")}
             {_parameter_block(step.get("parameters"))}
             {_parameter_help(documentation_provider, step.get("parameter_help_keys"))}
           </div>
@@ -240,7 +240,7 @@ def _resource_help(provider: Any, key: Any) -> str:
     """Keep supplementary resource documentation collapsed until requested."""
     if _help_text(provider, key) is None:
         return ""
-    return (f'<details class="resource-help"><summary>Operation documentation</summary>'
+    return (f'<details class="resource-help"><summary>Operation</summary>'
             f'{_help_html(provider, key)}</details>')
 
 
@@ -395,8 +395,8 @@ def generate_render_html(report_json: Mapping[str, Any], documentation_provider:
     return f'''<!doctype html>
 <html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>LandWeaver Render Report — {name}</title><style>{_STYLE}</style></head>
-<body><header><h1>LandWeaver Render Report</h1><p>{name} · Structural report v{SCHEMA_VERSION}</p></header>
+<title>Render Overview — {name}</title><style>{_STYLE}</style></head>
+<body><header><h1>Render Overview</h1><p>{name} </p></header>
 <div class="layout"><nav aria-label="Report contents">{nav_html}</nav><main>
 <section id="diagram"><h2>Pipeline diagram</h2>
 <div class="diagram"><pre class="mermaid">{brief_diagram}</pre></div>

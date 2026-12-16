@@ -85,6 +85,7 @@ class BlendPaletteTab(WorkspaceTab):
             results,
             latitude=latitude,
             longitude=longitude,
+            sampled_rgb=inspection.get("sampled_rgb"),
         )
 
     def has_unsaved_changes(self) -> bool:

@@ -45,10 +45,30 @@ def inspect_sources(
     deterministic start/full + contrast mapping should be calculated.
 
     Noise and other spatial shaping are intentionally not applied.
+    Density factors are represented by normalized canopy density before clustering.
 
     Inspection samples the configured source-data region, which can differ from
     the region used to render the displayed image. Raster paths use the same
     manifest/standalone resolution contract as the rendering server.
+
+    Configuration:
+        region:
+            Required source-data region or build profile to inspect, under
+            the project's ``build`` directory. This can differ from the
+            region of the displayed render. Manifest mode uses this profile's
+            manifest and the configured consuming step.
+        source:
+            Required logical raster source name for this inspection entry.
+            Resolve it using the render configuration's manifest or standalone
+            source declarations and sample the selected geographic location.
+        factor:
+            Required name of a factor declared in the top-level ``factors``
+            mapping. Its ``band`` parameter selects the sampled raster band
+            (default 1). For ``mapped_signal``, inspection uses ``zero_at``,
+            ``full_at`` and ``contrast`` to calculate an approximate factor
+            value. For ``density``, inspection returns normalized density before
+            spatial clustering. Other operations return no calculated factor value. Noise,
+            gamma and other spatial shaping are not evaluated by inspection.
     """
     # Normalize the inspection point back to geographic coordinates so the
     # location can be verified independently of the EPSG:3857 UI/runtime form.
@@ -204,25 +224,37 @@ def inspect_reference_raster(
 
 def calculate_factor_value(
         raw_value: float | str, factor_spec: dict[str, Any], ) -> float | None:
-    """Calculate the deterministic mapped-signal value for a sampled source."""
-    if not isinstance(raw_value, (int, float)):
+    """Calculate a deterministic inspection approximation for a sampled source.
+
+    Args:
+        raw_value: Sampled source value.
+        factor_spec: Configured factor operation and parameters.
+
+    Returns:
+        Normalized density before clustering, mapped signal after contrast,
+        or None for unavailable values or unsupported operations.
+    """
+    if not isinstance(raw_value, (int, float)) or not np.isfinite(raw_value):
         return None
 
-    if factor_spec.get("op") != "mapped_signal":
+    op = factor_spec.get("op")
+    if op not in ("mapped_signal", "density"):
         return None
 
     params = factor_spec.get("params") or {}
     if not isinstance(params, dict):
         return None
 
-    start = float(params.get("zero_at"))
-    full = float(params.get("full_at"))
-    contrast = float(params.get("contrast"))
+    start = float(params["zero_at"])
+    full = float(params["full_at"])
+    if op == "density":
+        if not np.isfinite([start, full]).all() or full <= start:
+            raise ValueError("Density inspection requires finite zero_at and full_at > zero_at.")
+        return float(np.clip((raw_value - start) / (full - start), 0.0, 1.0))
 
+    contrast = float(params["contrast"])
     signal = normalize_step(raw_value, start, full)
-    signal = apply_contrast(signal, contrast)
-
-    return float(signal)
+    return float(apply_contrast(signal, contrast))
 
 
 def normalize_step(

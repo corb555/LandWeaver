@@ -37,7 +37,7 @@ def ramp_inspection_value(config, ramp_refs, results):
 class InspectionValuesWidget(QWidget):
     """Display configured raw and mapped values, plus the current ramp color."""
 
-    def __init__(self, specs, parent=None):
+    def __init__(self, specs, parent=None, *, show_sampled: bool = False):
         super().__init__(parent)
         layout = QHBoxLayout(self)
         layout.setContentsMargins(0,0,0,0)
@@ -46,7 +46,15 @@ class InspectionValuesWidget(QWidget):
             layout.addWidget(QLabel(name.replace("_", " ").title()+":"))
             self.labels[name] = QLabel("--")
             layout.addWidget(self.labels[name])
-        self.swatch = QLabel("Ramp: --")
+        self.sampled_swatch = None
+        if show_sampled:
+            layout.addWidget(QLabel("Sampled:"))
+            self.sampled_swatch = QLabel("--")
+            self.sampled_swatch.setMinimumWidth(60)
+            layout.addWidget(self.sampled_swatch)
+            layout.addWidget(QLabel("Blended:"))
+        self.swatch = QLabel("--" if show_sampled else "Ramp: --")
+        self.swatch.setMinimumWidth(60)
         layout.addWidget(self.swatch)
         layout.addStretch()
 
@@ -59,13 +67,26 @@ class InspectionValuesWidget(QWidget):
             factor_text = f"{factor:.2f}" if isinstance(factor,(int,float)) else str(factor) if factor is not None else None
             label.setText(f"{factor_text} ({raw_text})" if factor_text is not None else raw_text)
 
+    def set_sampled_color(self, rgb):
+        """Set the fixed sampled display color for the current inspection."""
+        if self.sampled_swatch is not None:
+            self._set_swatch(self.sampled_swatch, rgb, "Sampled display color")
+
     def set_color(self, rgba):
-        """Show current interpolated ramp color, not the rendered pixel."""
-        if rgba is None:
-            self.swatch.setText("              ")
-            self.swatch.setStyleSheet("")
+        """Update the calculated palette color without changing the sample."""
+        self._set_swatch(self.swatch, rgba, "Calculated palette color")
+
+    @staticmethod
+    def _set_swatch(swatch, rgba, description):
+        """Present a color with its RGB values in the tooltip."""
+        color = QColor(*rgba) if rgba is not None else None
+        if color is None or not color.isValid():
+            swatch.setText("--")
+            swatch.setStyleSheet("")
+            swatch.setToolTip(f"{description}: unavailable")
             return
-        color = QColor(*rgba)
-        #self.swatch.setText(f"Ramp: {color.name().upper()}")
-        foreground = "black" if color.lightness() > 128 else "white"
-        self.swatch.setStyleSheet(f"background: {color.name()}; color: {foreground}; padding: 3px;")
+        swatch.setText(" ")
+        swatch.setStyleSheet(f"background: {color.name()}; padding: 3px;")
+        swatch.setToolTip(
+            f"{description}: RGB {color.red()}, {color.green()}, {color.blue()}"
+        )

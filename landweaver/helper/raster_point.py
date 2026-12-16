@@ -8,6 +8,7 @@ from pyproj.exceptions import ProjError
 from rasterio.errors import RasterioError
 
 import rasterio
+from landweaverserver.render.preview_extent import calculate_preview_window
 from rasterio.warp import transform
 from geo_framework.preview_extent import checked_fraction, projected_bookmark
 
@@ -178,3 +179,34 @@ def fractional_to_geographic(
             return float(lat), float(lon)
     except (RasterioError, ProjError, OSError, ArithmeticError, AffineError) as exc:
         raise ValueError(f"Cannot convert position in '{raster_path}': {exc}") from exc
+
+
+def target_in_preview(
+        raster_path: str | Path, latitude: float, longitude: float, *,
+        render_fraction: float, row_focus: float, col_focus: float,
+) -> bool:
+    """Check a geographic target against the server's exact preview window.
+
+    Args:
+        raster_path: Full render anchor raster.
+        latitude: WGS84 latitude.
+        longitude: WGS84 longitude.
+        render_fraction: Requested preview fraction.
+        row_focus: Normalized vertical focus.
+        col_focus: Normalized horizontal focus.
+
+    Returns:
+        True if the target belongs to the requested output window.
+    """
+    try:
+        with rasterio.open(raster_path) as src:
+            _require_georeferenced(src, Path(raster_path))
+            x, y = projected_bookmark(latitude, longitude, src.crs)
+            col, row = ~src.transform * (x, y)
+            if render_fraction == 1.0:
+                return 0 <= col < src.width and 0 <= row < src.height
+            window = calculate_preview_window(src, render_fraction, col_focus, row_focus)
+            return (window.col_off <= col < window.col_off + window.width
+                    and window.row_off <= row < window.row_off + window.height)
+    except (RasterioError, ProjError, OSError, ArithmeticError, AffineError) as exc:
+        raise ValueError(f"Cannot validate trace target in '{raster_path}': {exc}") from exc

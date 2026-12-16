@@ -250,7 +250,43 @@ class SinglePaletteManager(PaletteManagerBase):
 
 
 class BlendedPaletteManager(PaletteManagerBase):
-    """Manage the four palettes used by a configurable two-factor blend."""
+    """Manage four color palettes and visualize their two-factor blend.
+
+    The ``blend_editor`` section of render.yml is application metadata for the
+    Blend workspace and point inspection. It names the palette files and the
+    two blend axes; it does not define the server's compositing pipeline.
+    Adjust the two sliders to explore intermediate colors, or inspect a map
+    location to populate the configured factor controls from sampled values.
+
+    Configuration:
+        type:
+            Blend editor layout. Must be ``four_way_blend`` for the supported
+            two-axis, four-palette editor.
+        factors:
+            Mapping of exactly two named blend axes, in YAML order. Each axis
+            defines distinct ``low`` and ``high`` endpoint labels. The first
+            axis groups the palettes; the second selects within each group.
+        low:
+            Nonempty label for the low endpoint of this blend axis. Must
+            differ from ``high`` and match a key in the palette mapping.
+        high:
+            Nonempty label for the high endpoint of this blend axis. Must
+            differ from ``low`` and match a key in the palette mapping.
+        palettes:
+            Two-by-two mapping of four palette file references. Outer keys
+            match the first axis endpoints and inner keys match the second
+            axis endpoints. Each leaf names a color ramp under ``files``.
+        inspect:
+            Mapping of named raster inspection entries. Each entry identifies
+            a source and factor to inspect and may bind the result to a blend
+            axis through ``controls``. The palette manager accepts omission;
+            point inspection requires at least one entry.
+        controls:
+            Optional name of a blend axis declared in ``blend_editor.factors``.
+            The inspected factor value updates that axis's slider. At most one
+            inspection entry may control each axis. Omit to inspect a value
+            without controlling a blend slider.
+    """
 
     AXIS_COUNT = 2
     ENDPOINT_COUNT = 2

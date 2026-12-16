@@ -29,6 +29,7 @@ from landweaver.workspace.build_preview_tab import BuildPreviewTab
 from landweaver.workspace.blend_tab import BlendPaletteTab
 from landweaver.workspace.palette_tab import PaletteTab
 from landweaver.workspace.render_tab import RenderTab
+from landweaver.workspace.trace_tab import TraceTab
 from landweaver.workspace.noise_tab import NoiseTab
 from landweaver.workspace.theme_tab import ThemeTab
 
@@ -120,6 +121,7 @@ class MainWindow(GeoMainWindow):
 
         # Registered workspaces (may be disabled or unavailable)
         self.render_tab: QWidget | None = None
+        self.trace_tab: TraceTab | None = None
         self.noise_tab: QWidget | None = None
         self.palette_tab: QWidget | None = None
         self.blend_tab: QWidget | None = None
@@ -145,6 +147,7 @@ class MainWindow(GeoMainWindow):
         """Create the editor before validation, then its dependent workspaces."""
         self._initialize_render_workspace()
         self._initialize_render_config()
+        self._initialize_trace_workspace()
         self._initialize_noise_workspace()
         self._initialize_palette_workspace()
         self._initialize_blend_workspace()
@@ -172,6 +175,15 @@ class MainWindow(GeoMainWindow):
         )
         self.render_tab = tab
         self.register_tab(label, tab)
+
+    def _initialize_trace_workspace(self) -> None:
+        """Register diagnostics alongside the Render workspace."""
+        if "render" not in self.enabled_workspaces or not isinstance(self.render_tab, RenderTab):
+            return
+        self.trace_tab = TraceTab(self._render_config_path)
+        self.render_tab.trace_results_changed.connect(self.trace_tab.apply_results)
+        self.render_tab.render_settings_panel.file_saved.connect(self.trace_tab.reload_config)
+        self.register_tab("Trace", self.trace_tab)
 
     def _initialize_noise_workspace(self) -> None:
         """Register a read-only noise preview using the saved render config."""
@@ -461,12 +473,15 @@ class MainWindow(GeoMainWindow):
             self._on_build_profile_changed(self.build_tab.profile_combo.currentText())
 
     def _on_render_inspection_ready(self, inspection: object) -> None:
-        """Deliver one inspection to both palette workspaces; activate Blend."""
+        """Update both palette workspaces; navigate only for explicit Inspect."""
+        if not isinstance(inspection, dict):
+            return
         for tab in (self.palette_tab, self.blend_tab):
             apply_inspection = getattr(tab, "apply_inspection", None)
             if callable(apply_inspection):
                 apply_inspection(inspection)
-        if callable(getattr(self.blend_tab, "apply_inspection", None)):
+        if (inspection["activate_blend"]
+                and callable(getattr(self.blend_tab, "apply_inspection", None))):
             self.tabs.setCurrentWidget(self.blend_tab)
 
 

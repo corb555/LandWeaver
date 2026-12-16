@@ -12,7 +12,7 @@ from functools import lru_cache
 import logging
 import re
 
-from geo_framework.documentation_provider import DocumentationProvider, HelpRef
+from geo_framework.catalog_provider import CatalogProvider, HelpRef
 from types import MappingProxyType
 from typing import Any
 
@@ -26,7 +26,28 @@ GEO_VECTOR_TOOLS = "GeoVectorTools"
 GEO_RASTER_TOOLS = "GeoRasterTools"
 LANDWEAVER = "LandWeaver"
 EXTERNAL_COMMANDS = LANDWEAVER
-LITEBUILD_SECTIONS = frozenset({"PARAMETERS", "WORKFLOW"})
+LITEBUILD = "LiteBuild"
+_COMMAND_GENERATOR = "command_generator.CommandGenerator"
+_BUILD_SECTION_HELP = MappingProxyType({
+    "PROJECT": ("schema.YAMLSection",),
+    "DIR": ("namespace_resolver.NamespaceResolver",),
+    "VARS": ("namespace_resolver.NamespaceResolver",),
+    "DOCS": ("build_reporter.BuildReporter",),
+    "PROVENANCE": ("provenance.ProvenanceEntry",),
+    "PROFILE_GROUPS": ("build_engine.BuildEngine.resolve_profile_group",),
+    "PROFILES": ("build_planner.BuildPlanner", _COMMAND_GENERATOR),
+    "WORKFLOW": ("dependency_graph.DependencyGraph", _COMMAND_GENERATOR),
+    "PARAMETERS": (_COMMAND_GENERATOR,),
+})
+_BUILD_ITEM_SECTIONS = frozenset({"WORKFLOW", "PARAMETERS", "PROFILES", "PROFILE_GROUPS"})
+
+# Recognize only the explicit directory-creation prelude used by Build rules.
+# Arbitrary shell pipelines are not parsed or guessed at.
+_MKDIR_PRELUDE = re.compile(
+    r'^\s*mkdir\s+-p\s+"[^"\n]+"(?:\s+"[^"\n]+")*\s*&&\s*'
+    r'(?P<command>["\']?(?:geo-raster|geo-vector)["\']?(?=\s|$).*)',
+    re.DOTALL,
+)
 
 
 FACTOR_OVERVIEW = "factor_library.FactorLibrary"
@@ -102,14 +123,15 @@ _COMMAND_PATTERNS = (
 )
 
 
-def create_documentation_provider() -> DocumentationProvider:
+def create_documentation_provider() -> CatalogProvider:
     """Load the package catalogs used by both LandWeaver YAML editors.
 
     Returns:
-        Provider for application, rendering, raster and vector documentation.
+        Provider for application, rendering, build, raster and vector documentation.
     """
-    return DocumentationProvider.from_packages({
+    return CatalogProvider.from_packages({
         LANDWEAVER: "landweaver",
+        LITEBUILD: "LiteBuild",
         LANDWEAVER_SERVER: "landweaverserver",
         GEO_VECTOR_TOOLS: "GeoVectorTools",
         GEO_RASTER_TOOLS: "GeoRasterTools",
@@ -117,10 +139,10 @@ def create_documentation_provider() -> DocumentationProvider:
 
 
 @lru_cache(maxsize=2)
-def _command_provider(package: str) -> DocumentationProvider | None:
+def _command_provider(package: str) -> CatalogProvider | None:
     """Load one installed CLI catalog without importing command implementations."""
     try:
-        return DocumentationProvider.from_packages({package: package})
+        return CatalogProvider.from_packages({package: package})
     except (OSError, ValueError) as exc:
         logging.getLogger(__name__).warning("Cannot load %s Help catalog: %s", package, exc)
         return None
@@ -132,6 +154,44 @@ def _registered_package(command: str) -> str | None:
     if match is None:
         return None
     return GEO_RASTER_TOOLS if match.group(1) == "geo-raster" else GEO_VECTOR_TOOLS
+
+
+def _operation_reference(command: Any) -> HelpRef | None:
+    """Resolve a configured command without interpreting arbitrary shell code."""
+    if not isinstance(command, str) or not command.strip():
+        return None
+    prelude = _MKDIR_PRELUDE.match(command)
+    if prelude is not None:
+        command = prelude.group("command")
+    package = _registered_package(command)
+    if package is not None:
+        provider = _command_provider(package)
+        return provider.resolve_command(command) if provider is not None else None
+    match = resolve_command_help(command, _COMMAND_PATTERNS)
+    return HelpRef(match.package, match.key) if match is not None else None
+
+
+def _build_references(context_key: str, meta: Mapping[str, Any] | None) -> tuple[HelpRef, ...]:
+    """Map shared LiteBuild fields separately from command option fields.
+
+    Profile identities may contain dots, so split only the section prefix.
+    The adapter supplies command metadata for the exact workflow step and marks
+    actual option fields; no operation is inferred from an editable step name.
+    """
+    section, separator, item = context_key.partition(".")
+    if section not in _BUILD_SECTION_HELP:
+        return ()
+    if separator and (section not in _BUILD_ITEM_SECTIONS or not item.strip()):
+        return ()
+    shared = tuple(HelpRef(LITEBUILD, key) for key in _BUILD_SECTION_HELP[section])
+    metadata = meta if isinstance(meta, Mapping) else {}
+    if metadata.get("parameter_field") or (section == "PARAMETERS" and separator):
+        operation = _operation_reference(metadata.get("command"))
+        return (operation,) if operation is not None else ()
+    if section == "WORKFLOW" and separator:
+        operation = _operation_reference(metadata.get("command"))
+        return (*shared, operation) if operation is not None else shared
+    return shared
 
 
 def _context_parts(context_key: str) -> list[str]:
@@ -155,25 +215,15 @@ def map_help_context(
 
     Returns:
         Ordered Help references, from overview through common specification to
-        operation-specific help. Missing or unrecognized commands return none.
+        operation-specific help. Unrecognized command options return no mapping;
+        workflow structural help remains available.
     """
+    if isinstance(context_key, str) and context_key.partition(".")[0] in _BUILD_SECTION_HELP:
+        return _build_references(context_key, meta)
+
     parts = _context_parts(context_key)
     if not parts:
         return ()
-
-    if parts[0] in LITEBUILD_SECTIONS or parts[0] == "PROFILES":
-        if len(parts) != 2 or not isinstance(meta, Mapping):
-            return ()
-        command = meta.get("command")
-        if not isinstance(command, str):
-            return ()
-        package = _registered_package(command)
-        if package is not None:
-            provider = _command_provider(package)
-            ref = provider.resolve_command(command) if provider is not None else None
-            return (ref,) if ref is not None else ()
-        match = resolve_command_help(command, _COMMAND_PATTERNS)
-        return (HelpRef(match.package, match.key),) if match is not None else ()
 
     if parts == ["blend_editor"]:
         # The blend configuration controls both palette mixing and inspection.
@@ -182,6 +232,9 @@ def map_help_context(
             HelpRef(LANDWEAVER, "palette.palette_manager.BlendedPaletteManager"),
             HelpRef(LANDWEAVER, "helper.inspect_point.inspect_sources"),
         )
+
+    if parts == ["theme_registry"]:
+        return (HelpRef(LANDWEAVER, "workspace.theme_tab.ThemeTab"),)
 
     entry = _SECTION_HELP.get(parts[0])
     if entry is None:
@@ -219,13 +272,17 @@ def map_parameter_help(
             or "." in parameter_name):
         return None
 
+    if isinstance(context_key, str) and context_key.partition(".")[0] in _BUILD_SECTION_HELP:
+        refs = _build_references(context_key, meta)
+        if len(refs) == 1:
+            return refs[0].configuration(parameter_name)
+        return None
+
     parts = _context_parts(context_key)
     refs = map_help_context(context_key, meta)
     if not parts or not refs:
         return None
-    if parts[0] in LITEBUILD_SECTIONS or parts[0] == "PROFILES":
-        operation_ref = refs[0]
-    elif len(parts) == 3 and len(refs) > 1:
+    if len(parts) == 3 and len(refs) > 1:
         operation_ref = refs[-1]
     else:
         return None

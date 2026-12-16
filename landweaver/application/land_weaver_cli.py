@@ -109,7 +109,7 @@ class CliRunner(QObject):
             pass
 
     @Slot(str, float)
-    def on_progress(self, request_id: str, progress_pct: float) -> None:
+    def on_progress(self, request_id: str, progress_pct: float, remaining: int) -> None:
         if not self.progress: return
         self._last_pct = progress_pct
         current_time = time.time()
@@ -119,7 +119,7 @@ class CliRunner(QObject):
         # 2. This is the very first update OR
         # 3. The job is effectively finished (>= 99.9)
         if (current_time - self._last_print_time >= self._update_interval) or progress_pct >= 99.9:
-            sys.stdout.write(f"\rProgress: {progress_pct:6.2f}% ")
+            sys.stdout.write(f"\rProgress: {progress_pct:6.2f}% {_format_duration(remaining)} remaining")
             sys.stdout.flush()
             self._last_print_time = current_time
 
@@ -149,6 +149,16 @@ class CliRunner(QObject):
     def on_log(self, message: str) -> None:
         if len(message) > 3:
             print(f" '{message}'")
+
+
+def _format_duration(seconds: float) -> str:
+    if seconds >= 60:
+        minutes = int(seconds // 60)
+        remaining = int (seconds % 60)
+        return f"{minutes}:{remaining:02d}"
+    return f"{seconds:.1f}s"
+
+
 
 
 def main(argv: Optional[list[str]] = None) -> int:
