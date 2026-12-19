@@ -14,7 +14,7 @@ from geo_framework.icons import get_icon
 from geo_framework.workspace_banner import WorkspaceBanner
 from landweaver.helper.landweaver_help_mapper import create_documentation_provider, map_help_context
 from PySide6.QtCore import QSignalBlocker
-from PySide6.QtWidgets import QFileDialog, QWidget
+from PySide6.QtWidgets import QFileDialog, QMessageBox, QWidget
 
 from geo_framework.geo_main_window import GeoMainWindow, UnavailableWorkspaceTab
 from geo_framework.litebuild_client.target_profiles import TargetProfiles
@@ -268,6 +268,16 @@ class MainWindow(GeoMainWindow):
 
         self.theme_tab = tab
         self.register_tab("Theme", tab)
+
+    def closeEvent(self, event) -> None:
+        """Keep the window alive while a noncancelable DEM download runs."""
+        build = getattr(self, 'build_tab', None)
+        if isinstance(build, BuildPreviewTab) and build.dem_panel.busy:
+            QMessageBox.information(self, 'DEM Download',
+                                    'A DEM download is in progress. Close LandWeaver after it finishes.')
+            event.ignore()
+            return
+        super().closeEvent(event)
 
     def _initialize_build_workspace(self) -> None:
         if "build" not in self.enabled_workspaces:

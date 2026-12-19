@@ -114,9 +114,14 @@ load_external_modules = false
 
 [tool.publish.jobs]
 Build-Help = "geoframework-build-catalog"
-Build-DevDocs = "griffe2md landweaver -o docs/API.md"
+Build-ApiDocs = "geoframework-build-api"
 
 [tool.geoframework_build_catalog]
 source-roots = ["landweaver"]
 output = "landweaver/resources/catalog.json"
+
+
+[tool.geoframework_build_api]
+package = "landweaver"
+
 

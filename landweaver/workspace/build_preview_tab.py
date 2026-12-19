@@ -14,6 +14,7 @@ from LiteBuild.build_planner import BuildPlanner
 from geo_framework.litebuild_client.build_status_model import COMPLETE
 from geo_framework.litebuild_tab.litebuild_tab import BuildTab
 from landweaver.helper.image_area import ImageArea, ImageState
+from landweaver.workspace.dem_panel import DemPanel
 from landweaver.configuration.build_preview_controller import (
     BuildPreviewController, BuildPreviewPlan,
 )
@@ -35,6 +36,11 @@ class BuildPreviewTab(BuildTab):
         self._focus_state_error = False
         self.preview_button = None
         super().init_ui()
+        self.dem_panel = DemPanel(self.settings_panel, self, console_service=self._console)
+        self.dem_panel.busy_changed.connect(self._dem_download_busy_changed)
+        right_panel = self.settings_panel.errors_side
+        tabs = right_panel.tabs
+        tabs.insertTab(tabs.indexOf(right_panel.help_page), self.dem_panel, 'DEM')
         row = QHBoxLayout()
         self.preview_button = QPushButton('Preview')
         self.preview_button.setToolTip('Build the configured target at Medium preview extent.')
@@ -149,6 +155,18 @@ class BuildPreviewTab(BuildTab):
         self.focus_combo.setEnabled(allowed)
         self.refresh_focus_button.setEnabled(allowed)
 
+    def _dem_download_busy_changed(self, busy: bool) -> None:
+        """Prevent simultaneous source downloads and LiteBuild execution."""
+        self.set_buttons_enabled(not busy)
+        self.settings_panel.set_read_only_mode(
+            busy, 'DEM download in progress — configuration is read-only.' if busy else None)
+
+    def set_buttons_enabled(self, enabled: bool) -> None:
+        """Keep the acquisition action synchronized with LiteBuild controls."""
+        super().set_buttons_enabled(enabled)
+        if hasattr(self, 'dem_panel'):
+            self.dem_panel.set_build_available(enabled)
+
     def set_target_profiles(self, profiles, groups) -> None:
         super().set_target_profiles(profiles, groups)
         self.refresh_preview_focus()
@@ -237,7 +255,8 @@ class BuildPreviewTab(BuildTab):
 
     def _run_command(self, target_option, target_name, extra_args=None, *, config_path=None):
         # Production runs never display a stale preview result.
-        if self.litebuild_process.is_running or not self._actions_enabled:
+        if (self.litebuild_process.is_running or not self._actions_enabled
+                or self.dem_panel.busy):
             return False
         if config_path is None:
             self.preview_image.clear_image()
