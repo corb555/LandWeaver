@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "LandWeaver"
-version = "1.5"
+version = "1.6.0"
 description = "LandWeaver produces highly refined  map backgrounds from Digital Elevation Models (DEMs) and other raster inputs."
 authors = [{ name = "corb" }]
 readme = { file = "README.md", content-type = "text/markdown" }
